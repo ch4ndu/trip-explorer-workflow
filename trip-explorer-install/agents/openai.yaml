@@ -1,0 +1,4 @@
+interface:
+  display_name: "TRIP Explorer Installer"
+  short_description: "Install the generic Explorer-assisted workflow"
+  default_prompt: "Use $trip-explorer-install to install or safely upgrade the generic Explorer-assisted workflow in this project."
