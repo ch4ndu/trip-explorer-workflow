@@ -104,7 +104,7 @@ def copy_package(template: Path, destination: Path, scripts: Path) -> None:
     shutil.copytree(template / "trip-explorer-workflow", destination / "skills" / "trip-explorer-workflow")
     bin_dir = destination / "bin"
     bin_dir.mkdir(parents=True)
-    for name in ("cmux_observer.py", "validate_installed.py"):
+    for name in ("cmux_observer.py", "cmux_role_runner.py", "validate_installed.py"):
         shutil.copy2(scripts / name, bin_dir / name)
 
 

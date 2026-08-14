@@ -12,7 +12,7 @@ from pathlib import Path
 
 REQUIRED = (
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
-    "scripts/cmux_observer.py", "scripts/install.py", "scripts/validate_installed.py",
+    "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/install.py", "scripts/validate_installed.py",
     "assets/templates/trip-explorer-workflow/SKILL.md",
     "assets/templates/trip-explorer-workflow/agents/openai.yaml",
 )
@@ -78,6 +78,12 @@ def main() -> int:
             "verification receipt",
             "No phase has a time budget",
             "cmux_observer.py",
+            "cmux_role_runner.py",
+            "ordinary verbose console",
+            "`--json`",
+            "Never launch a workflow role through `TRIP-*`",
+            "Never send prompt, correction, stop, or follow-up prose directly",
+            "never call `cmux markdown` or `cmux diff`",
             "manager alone declares completion",
         )
         for value in required_terms:

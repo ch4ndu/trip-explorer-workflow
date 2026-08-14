@@ -20,7 +20,19 @@ language.
   time, waits, overlap, retries, and discarded work. Timing measures work; it
   never imposes a phase time budget.
 - Keep cmux optional and observational. Missing or failed cmux must never block
-  the workflow, and cmux must never hold authoritative state.
+  the workflow, and cmux must never hold authoritative state. When active, use
+  one unfocused plain terminal pane per workflow role to show ordinary Codex
+  console output. Never replace it with summaries, inject Git status/diff
+  commands, add pane-locking machinery, or open Markdown, diff, browser, or
+  simulator previews.
+- Launch each role directly through the installed cmux role runner. Never route
+  it through another `TRIP-*` or `codex-*` orchestration wrapper, and require
+  every role prompt to prohibit nested delegation or agent launches.
+- Reuse an idle role pane only through the observer's launch action. Never send
+  prompt or control prose directly to a pane because its shell will execute the
+  text after the prior Codex process exits.
+- Keep active user updates within 60 seconds and require causal controls for
+  focused behavior tests.
 - Do not infer commit, push, merge, tag, version, publish, release, device, or
   destructive authorization from implementation authorization.
 
@@ -41,6 +53,9 @@ Select only checks applicable to the candidate and record freshness and
 invalidation.
 
 `auto` uses cmux when its CLI and socket are reachable. `on` requests the same
-best-effort projection explicitly. Both degrade to ledger-only operation on any
-cmux failure; `off` skips probing. The installed `cmux_observer.py` accepts
-bounded engineering events and never opens a cumulative diff automatically.
+best-effort integration explicitly. Both fall back to direct collaboration on
+any cmux failure; `off` skips probing. The installed `cmux_observer.py` attaches
+to hook-disabled current workspaces and opens passive role terminals backed by
+`cmux_role_runner.py`. The runner invokes ordinary non-JSON `codex exec`, writes
+only the final response and completion receipt for manager orchestration, and
+does not auto-approve commands.

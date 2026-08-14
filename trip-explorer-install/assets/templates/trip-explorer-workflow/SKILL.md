@@ -11,8 +11,14 @@ installed `.agents/trip-explorer/config.json`, the repository's configured
 guidance, and only task-relevant documents. A missing or stale required path or
 verification matrix is a project-adaptation gap; do not invent a substitute.
 
-Use direct collaboration roles only for this workflow lifecycle. Do not depend
-on another TRIP implementation or its state.
+When cmux is active, run roles as terminal-native `codex exec` processes
+through `.agents/trip-explorer/bin/cmux_observer.py launch`; do not also spawn
+hidden collaboration duplicates. Without cmux, use direct collaboration roles
+with the same pins and gates. Never launch a workflow role through `TRIP-*`,
+`codex-*`, or another orchestration skill/script: that hides the role's normal
+console and can recursively create another worker. Every role prompt must say
+that it is already the assigned role and must perform the work directly without
+delegating or launching another Codex/agent process.
 
 ## Entry and authority
 
@@ -42,7 +48,9 @@ Fail closed rather than substituting an unavailable model, effort, or type.
 | Code reviewer | `default` | `gpt-5.6-sol` / `xhigh` | Retained independent reviewer; five ordinary calls. |
 | Final verifier | `default` | `gpt-5.6-sol` / `xhigh` | Fresh verifier of the current candidate. |
 
-Launch all with `fork_turns: "none"`. Before every role call, enumerate
+For collaboration fallback, launch all with `fork_turns: "none"`. In cmux, the
+installed role runner enforces the same model, effort, and sandbox pins. Before
+every collaboration-fallback role call, enumerate
 standalone custom-agent definitions in personal and repository configuration.
 Resolve identity from declared names. Stop on malformed, duplicate, or
 shadowing definitions for `default`, `worker`, or `explorer`; record sanitized
@@ -53,6 +61,13 @@ file/Git/config changes, write-producing commands, builds, tests, formatters,
 generators, and delegated writes. Never inspect while a writer is active.
 
 ## Identity and accounting
+
+The collaboration delivery mechanics apply only to the non-cmux fallback. In
+cmux, preserve the same logical roles, generations, counters, findings, and
+full handoffs. A terminal invocation is delivered when its process starts; its
+completion receipt and final response determine success or ambiguity. Reuse a
+role pane after its process exits. Use a fresh ordinary-console invocation with
+the complete preserved handoff when session resume would require JSON mode.
 
 Normalize one workflow base and role labels to lowercase `[a-z0-9_]+`. Name
 roles `<base>_<role>_g<generation>`, beginning at generation one and never
@@ -114,43 +129,65 @@ three slowest units and state evidence-backed inconsistencies or efficiency
 improvements. Mark unavailable historical timing as `unknown`; never invent
 precision or present a partial measured interval as the whole task.
 
-## Optional cmux engineering view
+## Optional cmux role consoles
 
 The ledger and normal workflow always operate without cmux. Read
 `observability.cmux`; `TRIP_CMUX=auto|on|off` may override it. Invoke
 `.agents/trip-explorer/bin/cmux_observer.py` best-effort at workflow start,
-material engineering events, phase changes, and terminal handoff. Record its
-returned workspace and disabled reason in the ledger. Any missing executable,
-unreachable socket, timeout, malformed response, or command failure disables
-projection for the run and never blocks, retries, changes, or completes work.
+role launches, phase changes, and terminal handoff. Record its returned
+workspace and disabled reason in the ledger. Any missing executable,
+unreachable socket, timeout, malformed response, or command failure falls back
+to direct collaboration and never blocks, retries, changes, or completes work.
 
-Use one cmux workspace as an observational engineering cockpit. Project the
-current phase/progress and a chronological engineering stream. When available,
-open the authoritative ledger as the overview; agents still communicate only
-through collaboration channels, and the manager is the sole cmux writer.
-Emit bounded events for `started`, `scope-discovered`, `hypothesis`, `evidence`,
-`decision`, `tool-started`, `tool-completed`, `patch`, `finding`, `verification`,
-`possible-stall`, `recovery`, `waiting`, `completed`, and `failed`. Each event
-summarizes agent/role, issue or objective, action/rationale, evidence or tool
-result, affected files/symbols, and next step when relevant.
+When invoked from a cmux terminal, operate in-place in that workspace. Use
+`CMUX_WORKSPACE_ID` normally. When `CMUX_CODEX_HOOKS_DISABLED=1` removes the
+normal hook environment, resolve `cmux current-workspace` and report
+`hook-disabled-current-workspace`. Create an unfocused TRIP workspace only when
+neither invocation signal is present.
 
-Normal tool-result excerpts are allowed, but omit secrets, personal data, and
-hidden chain-of-thought; provide concise engineering rationale instead. Never
-automatically render the complete accumulated repository/branch diff. Report
-diff stat, files/symbols, a small current patch excerpt, or an on-demand bounded
-file/slice diff. Collapse repeated pathological output with a count and keep
-the authoritative raw result only in its existing tool/ledger location. Do not
-duplicate the same output across multiple surfaces. Closing the cmux workspace
-or observer UI never interrupts agents or the manager.
+Use one cmux workspace with the manager pane plus one unfocused plain terminal
+pane per active role. Launch each role through `cmux_observer.py launch`, which
+runs `cmux_role_runner.py` and Codex's ordinary verbose console mode. Do not
+pass `--json`, replace the stream with summaries, or inject extra Git
+status/diff commands. The visible stream is the public console output that a
+normal `codex exec` task produces, including tool activity and file operations.
+The runner may add only a short role/pin header and completion line.
+
+Keep user interaction and authority decisions in the manager pane. Role panes
+are passive observation surfaces by convention; do not add input locks, key
+interception, or custom terminal security. Never open Markdown, diff, browser,
+or simulator previews, and never call `cmux markdown` or `cmux diff`. Leave
+completed panes and their scrollback open for inspection.
+
+Store each role prompt, final response, and completion receipt under the active
+ignored `.local/trip-explorer/<context_id>/` runtime. The receipt is only an
+exit/result pointer, not a second console stream. Poll it only at the bounded
+cadence needed for manager updates. Reuse a role pane only after its prior
+process exits, and always reuse it through `cmux_observer.py launch --surface`.
+Never send prompt, correction, stop, or follow-up prose directly to the pane:
+after the Codex process exits, the shell would execute that prose as commands.
+Never run a writer and inspector concurrently.
+
+Require the writer prompt to stop and return `scope-expansion-request` before
+adding an unplanned abstraction, dependency, fixture, state machine, timer/job,
+module, platform path, or file outside assigned ownership. Pause the affected
+wave until the manager reconciles it with the approved plan; obtain user
+authority for a material expansion. Treat a closed role pane as a failed role
+invocation and recover under the normal generation/accounting rules. cmux never
+owns workflow state.
 
 At role/wave start, material progress, phase boundary, suspected stall, and
 recovery, report one of `planning/review`, `waiting/blocked`,
 `active implementation`, `verification`, `broad review`, `possible stall`, or
 `recovery invoked`, with phase start, elapsed time, and last progress. Update
-the user at least every 15 minutes during a long active turn; stricter host
-rules win. Waiting for the user is never a stall. Elapsed time alone never
-proves one. Track launch, first checkpoint, last useful evidence, last file
-change, child status, current tool, and delivery. Recover only a failed,
+the user at least every 60 seconds during an active turn; stricter host rules
+win. Bound agent waits and polls to preserve that cadence. If a role produces
+no useful evidence at the first checkpoint, inspect its pane and tell the user
+what is running. If it remains active without evidence at the next checkpoint,
+inspect the pane's public scrollback and completion receipt before recovery.
+Waiting for the user is never a stall. Elapsed time alone never proves one.
+Track launch, first visible output, last useful evidence, last file change,
+process status, current tool, and delivery. Recover only a failed,
 disconnected, hung, or evidence-backed non-progressing role under the exact
 identity/accounting rules. After two materially identical stalled command
 attempts, never make an unchanged third attempt: narrow the check, inspect the
@@ -188,7 +225,17 @@ infrastructure boundary.
    classification, constraints, approved plan/snapshot, paths/contracts,
    acceptance checks, docs, ownership/protection, ignored artifacts, and risks.
 2. Reconcile it yourself, then launch one retained Luna writer. The worker must
-   preserve concurrent changes and stay within explicit ownership.
+   preserve concurrent changes, stay within explicit ownership, and write
+   focused tests that establish the intended causal boundary. For a bounded
+   outcome, state that the approved plan is the execution specification:
+   inspect only assigned paths and directly invoked helpers needed to implement
+   and compile the change; do not reopen settled outcome, architecture,
+   ownership, exclusions, test/documentation choices, or rejected alternatives.
+   Name the task-specific high-risk invariants, then require the specified
+   mechanism, prescribed focused checks, and a direct return. Apply the same
+   contract to bounded continuations and accepted-finding repairs. If execution
+   requires broader discovery or a changed decision, return
+   `scope-expansion-request` instead of redesigning the plan.
 3. After each coherent wave, inspect effective behavior and evidence, run diff
    hygiene plus the affected formatter/focused test before review, apply the
    repository documentation policy, and request only material Explorer deltas.
@@ -213,6 +260,16 @@ affected module/source-set/platform compiles from project configuration. Reuse
 evidence only while relevant files, contracts, build inputs, and configuration
 are unchanged; record every invalidation. Never repeat a broad matrix solely
 because a review round is new.
+
+Accept a focused test as causal evidence only when it would fail if the guarded
+behavior were bypassed. For permission or early-return paths, assert the outward
+result, make forbidden downstream work observable with a counter, spy, or
+fail-fast fake, and assert zero calls or side effects. For visibility and route
+gates, cover disabled exclusion/rejection and the enabled control when that
+branch remains in production. Do not count a mock that independently returns
+the expected denial, a compile-only check, or an assertion disconnected from
+the production path. Prefer existing helpers; this rule does not authorize a
+new integration harness, server fixture, simulator, emulator, or device run.
 
 Write a verification receipt for every completed check: candidate Git/diff
 identity, command or inspection, covered acceptance rows/platforms, relevant

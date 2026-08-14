@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Best-effort cmux projection for TRIP Explorer workflow events."""
+"""Best-effort cmux workspace and role-console orchestration."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,10 +15,12 @@ from pathlib import Path
 
 MAX_MESSAGE = 900
 MAX_SOURCE = 80
+CMUX_LEVEL = {"debug": "info", "info": "info", "warn": "warning", "error": "error"}
 CONTEXT_PATTERN = re.compile(r"^[a-z0-9_]+$")
 WORKSPACE_PATTERN = re.compile(
     r"\b(workspace:[0-9]+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,36})\b"
 )
+SURFACE_PATTERN = re.compile(r"\b(surface:[0-9]+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,36})\b")
 
 
 def compact(value: str, limit: int) -> str:
@@ -67,8 +70,90 @@ def parse_workspace(output: str) -> str | None:
     return match.group(1) if match else None
 
 
+def invocation_workspace(binary: str) -> tuple[str | None, str | None]:
+    workspace = os.environ.get("CMUX_WORKSPACE_ID")
+    if workspace:
+        return workspace, "cmux-environment"
+    if os.environ.get("CMUX_CODEX_HOOKS_DISABLED") != "1":
+        return None, None
+    try:
+        command = cmux_command(binary, "current-workspace")
+    except (OSError, subprocess.TimeoutExpired):
+        return None, None
+    workspace = parse_workspace(command.stdout)
+    if command.returncode != 0 or not workspace:
+        return None, None
+    return workspace, "hook-disabled-current-workspace"
+
+
+def open_role_pane(binary: str, workspace: str) -> tuple[str | None, str | None]:
+    try:
+        created = cmux_command(
+            binary,
+            "new-pane",
+            "--type",
+            "terminal",
+            "--direction",
+            "right",
+            "--workspace",
+            workspace,
+            "--focus",
+            "false",
+            workspace=workspace,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None, "role-pane-create-failed"
+    match = SURFACE_PATTERN.search(created.stdout)
+    if created.returncode != 0 or match is None:
+        return None, "role-pane-create-failed"
+    surface = match.group(1)
+    return surface, None
+
+
+def launch(args: argparse.Namespace, binary: str) -> int:
+    runner = Path(__file__).with_name("cmux_role_runner.py").resolve()
+    if not runner.is_file():
+        return result(False, reason="role-runner-missing", workspace=args.workspace)
+    surface = args.surface
+    if surface is None:
+        surface, reason = open_role_pane(binary, args.workspace)
+        if surface is None:
+            return result(False, reason=reason, workspace=args.workspace)
+    command_line = shlex.join(
+        [
+            os.environ.get("PYTHON", "python3"),
+            str(runner),
+            "--role",
+            args.role,
+            "--project",
+            str(args.project.resolve()),
+            "--prompt-file",
+            str(args.prompt_file.resolve()),
+            "--result-file",
+            str(args.result_file.resolve()),
+            "--completion-file",
+            str(args.completion_file.resolve()),
+        ]
+    )
+    for command in (
+        ("rename-tab", "--workspace", args.workspace, "--surface", surface, f"TRIP {args.role.replace('_', ' ').title()}"),
+        ("send", "--workspace", args.workspace, "--surface", surface, command_line),
+        ("send-key", "--workspace", args.workspace, "--surface", surface, "Enter"),
+    ):
+        try:
+            completed = cmux_command(binary, *command, workspace=args.workspace)
+        except (OSError, subprocess.TimeoutExpired):
+            return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
+        if completed.returncode != 0:
+            return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
+    return result(True, projection="ordinary-codex-console", workspace=args.workspace, surface=surface)
+
+
 def start(args: argparse.Namespace, binary: str) -> int:
-    workspace = args.workspace or os.environ.get("CMUX_WORKSPACE_ID")
+    workspace = args.workspace
+    operation_mode = "explicit-workspace" if workspace else None
+    if not workspace:
+        workspace, operation_mode = invocation_workspace(binary)
     created = False
     if not workspace:
         command = cmux_command(
@@ -77,7 +162,7 @@ def start(args: argparse.Namespace, binary: str) -> int:
             "--name",
             f"TRIP {args.context}",
             "--description",
-            "Live engineering ledger; workflow state remains repository-owned",
+            "Manager plus passive role consoles; workflow state remains repository-owned",
             "--cwd",
             str(args.project.resolve()),
             "--focus",
@@ -87,14 +172,13 @@ def start(args: argparse.Namespace, binary: str) -> int:
         if command.returncode != 0 or not workspace:
             return result(False, reason="workspace-create-failed")
         created = True
+        operation_mode = "dedicated-workspace"
     target = workspace_arguments(workspace)
     commands = [
         ("set-status", "trip-phase", "starting", *target, "--icon", "hammer"),
         ("set-progress", "0.0", "--label", "Starting workflow", *target),
         ("log", "--level", "info", "--source", "manager", *target, "workflow started"),
     ]
-    if args.ledger:
-        commands.append(("markdown", "open", str(args.ledger.resolve()), "--focus", "false"))
     for command in commands:
         try:
             completed = cmux_command(binary, *command, workspace=workspace)
@@ -102,7 +186,13 @@ def start(args: argparse.Namespace, binary: str) -> int:
             return result(False, reason="cmux-command-failed", workspace=workspace)
         if completed.returncode != 0:
             return result(False, reason="cmux-command-failed", workspace=workspace)
-    return result(True, created=created, workspace=workspace)
+    return result(
+        True,
+        created=created,
+        operation_mode=operation_mode,
+        projection="role-console-panes",
+        workspace=workspace,
+    )
 
 
 def emit(args: argparse.Namespace, binary: str) -> int:
@@ -110,7 +200,7 @@ def emit(args: argparse.Namespace, binary: str) -> int:
     message = compact(args.message, MAX_MESSAGE)
     target = workspace_arguments(args.workspace)
     commands: list[tuple[str, ...]] = [
-        ("log", "--level", args.level, "--source", source, *target, f"{args.event}: {message}"),
+        ("log", "--level", CMUX_LEVEL[args.level], "--source", source, *target, f"{args.event}: {message}"),
     ]
     if args.phase:
         commands.append(("set-status", "trip-phase", compact(args.phase, 80), *target, "--icon", "hammer"))
@@ -166,6 +256,15 @@ def main() -> int:
     finish_parser.add_argument("--workspace")
     finish_parser.add_argument("--outcome", choices=("complete", "incomplete", "failed"), required=True)
 
+    launch_parser = subparsers.add_parser("launch")
+    launch_parser.add_argument("--workspace", required=True)
+    launch_parser.add_argument("--surface")
+    launch_parser.add_argument("--role", choices=("explorer", "plan_reviewer", "implementer", "code_reviewer", "final_verifier"), required=True)
+    launch_parser.add_argument("--project", required=True, type=Path)
+    launch_parser.add_argument("--prompt-file", required=True, type=Path)
+    launch_parser.add_argument("--result-file", required=True, type=Path)
+    launch_parser.add_argument("--completion-file", required=True, type=Path)
+
     args = parser.parse_args()
     if getattr(args, "context", None) and not CONTEXT_PATTERN.fullmatch(args.context):
         return result(False, reason="invalid-context")
@@ -176,6 +275,8 @@ def main() -> int:
         return result(False, reason=reason)
     if args.action == "start":
         return start(args, binary)
+    if args.action == "launch":
+        return launch(args, binary)
     if args.action == "emit":
         return emit(args, binary)
     return finish(args, binary)

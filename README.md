@@ -39,14 +39,28 @@ recovery units in the existing ignored ledger. Terminal reports include timing
 coverage, unattributed time, the slowest units, duplicated or discarded work,
 and evidence-backed efficiency opportunities. Timers never impose deadlines.
 
-`--cmux auto` is the default. When the `cmux` CLI and socket are reachable, one
-observational workspace receives bounded phase, progress, engineering-event,
-tool-result, and small patch summaries. It never automatically renders the
-whole accumulated diff. `--cmux off` disables the projection; `TRIP_CMUX` can
-override the installed setting per run. Missing, closed, or failing cmux always
-falls back to the same ledger-only workflow without blocking agents or work.
-No timer daemon, polling loop, terminal multiplexer dependency, or separate
-timing database is installed.
+`--cmux auto` is the default. When the `cmux` CLI and socket are reachable, the
+workflow uses the active cmux workspace for the manager plus one unfocused
+plain terminal pane per active role. Each role is a terminal-native `codex
+exec` process, so its pane shows ordinary verbose Codex console output instead
+of a condensed ledger. Roles and follow-up turns launch directly through the
+pinned runner, never through another `TRIP-*` or `codex-*` orchestration wrapper
+and never by sending prose to an idle shell. Hook-disabled sessions resolve the
+current cmux workspace explicitly. The workflow does not
+add post-patch Git status/diff commands, pane-locking machinery, Markdown
+previews, diff previews, browsers, or simulators. The user keeps all
+interaction in the manager pane; role panes
+are passive by convention and remain open for scrollback. `--cmux off`
+disables integration; `TRIP_CMUX` can override the installed setting per run.
+Missing or failing cmux falls back to direct collaboration without blocking
+work. No timer daemon, polling loop, terminal multiplexer dependency, or
+separate timing database is installed.
+
+During active work, the manager reports progress at least every 60 seconds and
+checks a silent role before recovery. Focused tests must prove causal boundaries
+with observable downstream controls rather than matching return values alone.
+Writers must publish a warning and pause before material scope expansion so the
+user can intervene through the normal Codex conversation.
 
 ## Validate
 

@@ -41,9 +41,15 @@ upgrade only after explicit approval and conflict resolution.
 The installed workflow reconciles total elapsed time against exclusive phases
 and nested work units, then reports coverage, unattributed time, slow units,
 retries, waits, duplication, discarded work, and recovery. Timing creates no
-deadlines. Optional cmux projection defaults to `auto`, is bounded and
-observational, and degrades to the complete ledger-only workflow on any cmux
-absence or failure. It installs no timer daemon or polling process.
+deadlines. Optional cmux integration defaults to `auto`, is observational, and
+falls back to direct collaboration on any cmux failure. It opens one unfocused
+plain terminal per active role and shows ordinary non-JSON Codex console
+output. It never injects Git status/diff commands, adds pane-locking machinery,
+or opens Markdown, diff, browser, or simulator previews. Active user updates
+remain within 60 seconds, and focused behavior tests require causal controls.
+Roles run directly and must never be routed through another `TRIP-*` or
+`codex-*` orchestration wrapper, which would hide their console or recurse.
+It installs no timer daemon or polling process.
 
 ## Package maintenance
 
