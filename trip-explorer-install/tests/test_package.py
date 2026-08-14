@@ -12,7 +12,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 
-
 def command(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, *args], check=False, capture_output=True, text=True, env=env)
 
@@ -36,11 +35,14 @@ class PackageTest(unittest.TestCase):
             install = command(
                 str(SCRIPTS / "install.py"), "--project", str(project),
                 "--guidance", "AGENTS.md", "--focused-check", "make test",
-                "--broad-check", "make verify", "--tmux", "off",
+                "--broad-check", "make verify",
             )
             self.assertEqual(install.returncode, 0, install.stderr)
             self.assertEqual(json.loads(install.stdout)["result"], "installed")
             self.assertTrue((project / ".agents/skills/trip-explorer-workflow/SKILL.md").is_file())
+            self.assertTrue((project / ".agents/trip-explorer/bin/validate_installed.py").is_file())
+            self.assertTrue((project / ".agents/trip-explorer/bin/cmux_observer.py").is_file())
+            self.assertFalse((project / ".agents/trip-explorer/bin/tmux_dashboard.py").exists())
             validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
             self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
             report = json.loads(validate.stdout)
@@ -48,7 +50,9 @@ class PackageTest(unittest.TestCase):
             self.assertFalse(report["customized_from_base"])
             config = project / ".agents/trip-explorer/config.json"
             data = json.loads(config.read_text())
-            data["tmux"]["mode"] = "auto"
+            self.assertEqual(data["observability"]["cmux"], "auto")
+            self.assertNotIn("tmux", data)
+            data["documentation"]["no_change_text"] = "No durable rule changed."
             config.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
             customized = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
             self.assertEqual(customized.returncode, 0, customized.stdout + customized.stderr)
@@ -56,6 +60,43 @@ class PackageTest(unittest.TestCase):
             upgrade = command(str(SCRIPTS / "install.py"), "--project", str(project))
             self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
             self.assertEqual(json.loads(upgrade.stdout)["result"], "already-current")
+
+    def test_cmux_observer_falls_back_without_cmux(self) -> None:
+        environment = os.environ.copy()
+        environment["PATH"] = ""
+        observed = command(
+            str(SCRIPTS / "cmux_observer.py"), "--mode", "auto", "emit",
+            "--source", "worker", "--event", "tool-completed",
+            "--message", "focused tests passed",
+            env=environment,
+        )
+        self.assertEqual(observed.returncode, 0, observed.stderr)
+        report = json.loads(observed.stdout)
+        self.assertFalse(report["active"])
+        self.assertEqual(report["reason"], "cmux-not-installed")
+
+    def test_cmux_observer_parses_created_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake = root / "cmux"
+            fake.write_text(
+                "#!/bin/sh\n"
+                "if [ \"$1\" = ping ]; then exit 0; fi\n"
+                "if [ \"$1\" = new-workspace ]; then echo 'Created workspace workspace:7'; fi\n"
+                "exit 0\n"
+            )
+            fake.chmod(0o755)
+            environment = os.environ.copy()
+            environment["PATH"] = str(root)
+            observed = command(
+                str(SCRIPTS / "cmux_observer.py"), "--mode", "auto", "start",
+                "--context", "bounded_test", "--project", str(root),
+                env=environment,
+            )
+            self.assertEqual(observed.returncode, 0, observed.stderr)
+            report = json.loads(observed.stdout)
+            self.assertTrue(report["active"])
+            self.assertEqual(report["workspace"], "workspace:7")
 
     def test_install_rejects_non_root_and_escaping_guidance(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -107,31 +148,6 @@ class PackageTest(unittest.TestCase):
             install = command(str(SCRIPTS / "install.py"), "--project", str(project))
             self.assertNotEqual(install.returncode, 0)
             self.assertEqual(list(outside.iterdir()), [])
-
-    def test_tmux_off_and_unavailable_are_successful(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            project = self.project(Path(temporary))
-            off = command(str(SCRIPTS / "tmux_dashboard.py"), "start", "--project", str(project), "--context", "example", "--mode", "off")
-            self.assertEqual(off.returncode, 0, off.stderr)
-            self.assertEqual(json.loads(off.stdout)["reason"], "off")
-            environment = dict(os.environ)
-            empty_path = Path(temporary) / "empty-path"
-            empty_path.mkdir()
-            environment["PATH"] = str(empty_path)
-            unavailable = command(str(SCRIPTS / "tmux_dashboard.py"), "start", "--project", str(project), "--context", "example", "--mode", "auto", env=environment)
-            self.assertEqual(unavailable.returncode, 0, unavailable.stderr)
-            self.assertEqual(json.loads(unavailable.stdout)["reason"], "tmux-unavailable")
-            invalid = command(str(SCRIPTS / "tmux_dashboard.py"), "start", "--project", str(project), "--context", "feature-a", "--mode", "off")
-            self.assertEqual(invalid.returncode, 0, invalid.stderr)
-            self.assertIn("context must match", json.loads(invalid.stdout)["reason"])
-            outside = Path(temporary) / "outside"
-            outside.mkdir()
-            state_root = project / ".local/trip-explorer"
-            state_root.mkdir(parents=True, exist_ok=True)
-            (state_root / "aliased").symlink_to(outside, target_is_directory=True)
-            aliased = command(str(SCRIPTS / "tmux_dashboard.py"), "start", "--project", str(project), "--context", "aliased", "--mode", "off")
-            self.assertEqual(aliased.returncode, 0, aliased.stderr)
-            self.assertIn("must not be a symlink", json.loads(aliased.stdout)["reason"])
 
 
 if __name__ == "__main__":

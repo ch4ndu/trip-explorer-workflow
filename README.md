@@ -4,8 +4,7 @@ Private source package for an Explorer-assisted, manager-gated engineering
 workflow. It installs a generic project-local skill and preserves a versioned
 base so later releases can stage non-destructive upgrades.
 
-Requires Git and Python 3.9 or newer. tmux is optional; the dashboard is tested
-with modern tmux 3.x and fails open when tmux is absent or unusable.
+Requires Git and Python 3.9 or newer.
 
 ## Install
 
@@ -24,25 +23,30 @@ python3 trip-explorer-install/scripts/install.py \
   --project /absolute/project \
   --guidance AGENTS.md \
   --focused-check "npm test" \
-  --broad-check "npm run verify"
+  --broad-check "npm run verify" \
+  --cmux auto
 ```
 
 The project receives the workflow under `.agents/skills/` and a versioned
 manifest/base under `.agents/trip-explorer/`. Existing installations are never
 overwritten; a new version is staged under `.local/trip-explorer/upgrade/`.
 
-## Optional tmux dashboard
+## Timing and engineering visibility
 
-tmux is an observer only. It never owns approval, role state, counters, or
-completion. `auto` uses it when available and otherwise succeeds in disabled
-mode; `off` never invokes it; `attach` creates an attachable session.
+The workflow reconciles the entire wall clock across exclusive manager phases
+and nested agent, implementation, review, verification, wait, retry, and
+recovery units in the existing ignored ledger. Terminal reports include timing
+coverage, unattributed time, the slowest units, duplicated or discarded work,
+and evidence-backed efficiency opportunities. Timers never impose deadlines.
 
-```bash
-python3 .agents/trip-explorer/bin/tmux_dashboard.py start \
-  --project . --context example --mode auto
-```
-
-Updates are event-driven; there is no daemon or polling loop.
+`--cmux auto` is the default. When the `cmux` CLI and socket are reachable, one
+observational workspace receives bounded phase, progress, engineering-event,
+tool-result, and small patch summaries. It never automatically renders the
+whole accumulated diff. `--cmux off` disables the projection; `TRIP_CMUX` can
+override the installed setting per run. Missing, closed, or failing cmux always
+falls back to the same ledger-only workflow without blocking agents or work.
+No timer daemon, polling loop, terminal multiplexer dependency, or separate
+timing database is installed.
 
 ## Validate
 

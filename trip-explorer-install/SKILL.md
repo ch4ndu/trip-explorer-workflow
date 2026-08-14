@@ -1,6 +1,6 @@
 ---
 name: trip-explorer-install
-description: Install or safely stage an upgrade of the generic project-local TRIP Explorer workflow, including repository guidance and verification adaptation, manifest validation, and an optional fail-open tmux dashboard. Use when a repository should adopt, validate, or upgrade the Explorer-assisted manager/worker workflow from the standalone package.
+description: Install or safely stage an upgrade of the generic project-local TRIP Explorer workflow, including repository guidance, verification adaptation, reconciled timing, optional cmux observability, and manifest validation. Use when a repository should adopt, validate, or upgrade the Explorer-assisted manager/worker workflow from the standalone package.
 ---
 
 # Install TRIP Explorer Workflow
@@ -20,7 +20,8 @@ engineering workflow from this global installer directory.
    python3 scripts/install.py --project /absolute/project \
      --guidance AGENTS.md \
      --focused-check "project focused command" \
-     --broad-check "project broad command"
+     --broad-check "project broad command" \
+     --cmux auto
    ```
 
    Omit options that are genuinely absent. An empty verification matrix is
@@ -35,17 +36,14 @@ Never overwrite it. `install.py` stages the new generic base beneath
 the recorded installed base, customized workflow, and staged new base. Apply an
 upgrade only after explicit approval and conflict resolution.
 
-## tmux
+## Timing and optional cmux
 
-The installed dashboard is optional presentation. Use `auto` by default,
-`off` to disable, or `attach` when the user wants an attachable session. tmux
-failure never changes workflow truth or blocks work. Continue normal chat
-checkpoints and record the dashboard degradation.
-
-Never put prompts, hidden reasoning, credentials, tokens, headers, private user
-data, or raw logs into a pane. Display sanitized phase, role, generation,
-counters, elapsed time, last progress, verification freshness, and verdict
-summaries only.
+The installed workflow reconciles total elapsed time against exclusive phases
+and nested work units, then reports coverage, unattributed time, slow units,
+retries, waits, duplication, discarded work, and recovery. Timing creates no
+deadlines. Optional cmux projection defaults to `auto`, is bounded and
+observational, and degrades to the complete ledger-only workflow on any cmux
+absence or failure. It installs no timer daemon or polling process.
 
 ## Package maintenance
 

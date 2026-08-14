@@ -12,7 +12,7 @@ from pathlib import Path
 
 REQUIRED = (
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
-    "scripts/install.py", "scripts/tmux_dashboard.py", "scripts/validate_installed.py",
+    "scripts/cmux_observer.py", "scripts/install.py", "scripts/validate_installed.py",
     "assets/templates/trip-explorer-workflow/SKILL.md",
     "assets/templates/trip-explorer-workflow/agents/openai.yaml",
 )
@@ -67,7 +67,19 @@ def main() -> int:
                 problems.append(f"generic template contains project-specific text: {value}")
         if len(template.splitlines()) >= 500:
             problems.append("generic workflow must remain below 500 lines")
-        required_terms = ("program-sized", "final_repair_round", "code_round==5", "tmux is optional display only", "manager alone declares completion")
+        required_terms = (
+            "program-sized",
+            "final_repair_round",
+            "code_round==5",
+            "Start one overall monotonic timer",
+            "three slowest units",
+            "exclusive top-level phase",
+            "acceptance matrix",
+            "verification receipt",
+            "No phase has a time budget",
+            "cmux_observer.py",
+            "manager alone declares completion",
+        )
         for value in required_terms:
             if value not in template:
                 problems.append(f"generic workflow missing contract: {value}")

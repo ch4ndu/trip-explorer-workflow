@@ -1,6 +1,6 @@
 ---
 name: trip-explorer-workflow
-description: Run an opt-in Explorer-assisted engineering workflow with repository-grounded planning, exact independent review roles, explicit approval before edits, one retained bounded implementer, verification pacing, optional tmux observability, and a manager-owned completion gate. Use only when the user invokes $trip-explorer-workflow or explicitly requests this workflow.
+description: Run an opt-in Explorer-assisted engineering workflow with repository-grounded planning, exact independent review roles, explicit approval before edits, one retained bounded implementer, verification pacing, per-task timing, and a manager-owned completion gate. Use only when the user invokes $trip-explorer-workflow or explicitly requests this workflow.
 ---
 
 # TRIP Explorer Workflow
@@ -70,7 +70,7 @@ consolidated Luna repair and retained-reviewer recheck, including when
 `code_round==5`. It never changes the ordinary counter and cannot repair
 ordinary-review nonconvergence.
 
-## Durable context and dashboard
+## Durable context, timing, and acceptance
 
 Use one ignored ledger at `.local/trip-explorer/<context_id>/context.md` after
 write authorization. Validate that it is a strict non-symlink descendant.
@@ -82,12 +82,66 @@ counters/verdicts/findings/dispositions, branch/snapshots/ownership,
 verification freshness, conformance, health, docs, risks, and next action.
 Never store secrets, private data, hidden reasoning, or raw logs.
 
-tmux is optional display only. Read `tmux.mode` from config and use the installed
-dashboard at existing workflow checkpoints. `off` disables it; `auto` uses it
-when available; `attach` may create an attachable session. Dashboard absence or
-failure never changes workflow state, authority, counters, verdicts, recovery,
-or completion. Continue chat reporting and record degradation. Show only
-sanitized phase/role/generation/counters/elapsed/progress/freshness/verdict data.
+Start one overall monotonic timer when the workflow begins or resumes. Maintain
+exactly one exclusive top-level phase at all times: discovery/planning, approval
+wait, implementation/repair, review, verification, recovery, or release when
+separately authorized. Time nested roles, waves, commands, and checks within
+that phase. Store UTC timestamps only for auditability and prefer the execution
+tool's measured wall time for commands. No phase has a time budget; timing is
+diagnostic evidence, never a deadline or reason to truncate work.
+
+Record each completed or interrupted work unit in the existing ledger with a
+stable label, category, owner/role/generation, round or retry, start, finish,
+elapsed wall time, active work/tool wait/agent wait/user wait classification,
+outcome, blocker, produced evidence, discarded work, and verification
+invalidation. Close a role timer on delivery, failure, ambiguity, or
+interruption; never leave it running across a user wait. Do not create a timer
+daemon, polling loop, timing database, or separate timing artifact. Nested and
+parallel units may overlap and must not be summed as total elapsed time.
+
+Maintain a living acceptance matrix in the ledger from request through final
+gate. For every requested outcome record owner, paths/platforms, implementation
+state, focused evidence, review disposition, final evidence, and any manual or
+device boundary. Scope discoveries update this matrix and may reclassify the
+task; they do not silently widen authorization.
+
+At every terminal complete or incomplete handoff, reconcile overall wall time
+against the exclusive phases. Report coverage percentage and unattributed time
+prominently; the total must approximately equal exclusive phases plus
+unattributed time. Include nested active/tool/agent/user waits, useful overlap,
+retries, repeated checks, discarded work, and outcomes delivered. Rank the
+three slowest units and state evidence-backed inconsistencies or efficiency
+improvements. Mark unavailable historical timing as `unknown`; never invent
+precision or present a partial measured interval as the whole task.
+
+## Optional cmux engineering view
+
+The ledger and normal workflow always operate without cmux. Read
+`observability.cmux`; `TRIP_CMUX=auto|on|off` may override it. Invoke
+`.agents/trip-explorer/bin/cmux_observer.py` best-effort at workflow start,
+material engineering events, phase changes, and terminal handoff. Record its
+returned workspace and disabled reason in the ledger. Any missing executable,
+unreachable socket, timeout, malformed response, or command failure disables
+projection for the run and never blocks, retries, changes, or completes work.
+
+Use one cmux workspace as an observational engineering cockpit. Project the
+current phase/progress and a chronological engineering stream. When available,
+open the authoritative ledger as the overview; agents still communicate only
+through collaboration channels, and the manager is the sole cmux writer.
+Emit bounded events for `started`, `scope-discovered`, `hypothesis`, `evidence`,
+`decision`, `tool-started`, `tool-completed`, `patch`, `finding`, `verification`,
+`possible-stall`, `recovery`, `waiting`, `completed`, and `failed`. Each event
+summarizes agent/role, issue or objective, action/rationale, evidence or tool
+result, affected files/symbols, and next step when relevant.
+
+Normal tool-result excerpts are allowed, but omit secrets, personal data, and
+hidden chain-of-thought; provide concise engineering rationale instead. Never
+automatically render the complete accumulated repository/branch diff. Report
+diff stat, files/symbols, a small current patch excerpt, or an on-demand bounded
+file/slice diff. Collapse repeated pathological output with a count and keep
+the authoritative raw result only in its existing tool/ledger location. Do not
+duplicate the same output across multiple surfaces. Closing the cmux workspace
+or observer UI never interrupts agents or the manager.
 
 At role/wave start, material progress, phase boundary, suspected stall, and
 recovery, report one of `planning/review`, `waiting/blocked`,
@@ -95,9 +149,13 @@ recovery, report one of `planning/review`, `waiting/blocked`,
 `recovery invoked`, with phase start, elapsed time, and last progress. Update
 the user at least every 15 minutes during a long active turn; stricter host
 rules win. Waiting for the user is never a stall. Elapsed time alone never
-proves one: inspect live status, progress, and tool state before interrupting,
-and recover only a failed, disconnected, hung, or non-progressing role under
-the exact identity/accounting rules.
+proves one. Track launch, first checkpoint, last useful evidence, last file
+change, child status, current tool, and delivery. Recover only a failed,
+disconnected, hung, or evidence-backed non-progressing role under the exact
+identity/accounting rules. After two materially identical stalled command
+attempts, never make an unchanged third attempt: narrow the check, inspect the
+failure, use an existing focused/compile alternative, or record an
+infrastructure boundary.
 
 ## Planning and size
 
@@ -131,7 +189,8 @@ the exact identity/accounting rules.
    acceptance checks, docs, ownership/protection, ignored artifacts, and risks.
 2. Reconcile it yourself, then launch one retained Luna writer. The worker must
    preserve concurrent changes and stay within explicit ownership.
-3. After each coherent wave, inspect effective behavior and evidence, apply the
+3. After each coherent wave, inspect effective behavior and evidence, run diff
+   hygiene plus the affected formatter/focused test before review, apply the
    repository documentation policy, and request only material Explorer deltas.
 4. Consolidate routine failures. A material scope/product/architecture change
    pauses edits and returns through plan review, approval, and authorization.
@@ -154,6 +213,15 @@ affected module/source-set/platform compiles from project configuration. Reuse
 evidence only while relevant files, contracts, build inputs, and configuration
 are unchanged; record every invalidation. Never repeat a broad matrix solely
 because a review round is new.
+
+Write a verification receipt for every completed check: candidate Git/diff
+identity, command or inspection, covered acceptance rows/platforms, relevant
+inputs, result, elapsed time, and invalidation conditions. Before any later
+gate—including an authorized release—reuse every still-valid receipt and rerun
+only missing or invalidated dimensions. A release-metadata-only change gets
+lightweight consistency and diff hygiene; rebuild only artifacts whose embedded
+metadata changed. Record a reason whenever a full gate is repeated, and count
+unnecessary conservative duplication separately in the final timing report.
 
 After ordinary convergence, run exactly one applicable final matrix for the
 candidate entering final verification. Bounded work uses the configured

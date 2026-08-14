@@ -22,8 +22,8 @@ def config_valid(data: object, project: Path) -> bool:
     if not isinstance(data, dict):
         return False
     verification = data.get("verification")
-    tmux = data.get("tmux")
     documentation = data.get("documentation")
+    observability = data.get("observability")
     guidance = data.get("guidance")
     guidance_valid = isinstance(guidance, list)
     if guidance_valid:
@@ -53,10 +53,10 @@ def config_valid(data: object, project: Path) -> bool:
         and guidance_valid
         and isinstance(verification, dict)
         and all(isinstance(verification.get(key), list) and all(isinstance(item, str) for item in verification[key]) for key in ("focused", "broad", "cleanup"))
-        and isinstance(tmux, dict)
-        and tmux.get("mode") in ("auto", "off", "attach")
         and isinstance(documentation, dict)
         and isinstance(documentation.get("no_change_text"), str)
+        and isinstance(observability, dict)
+        and observability.get("cmux") in ("auto", "on", "off")
     )
 
 

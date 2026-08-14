@@ -104,7 +104,7 @@ def copy_package(template: Path, destination: Path, scripts: Path) -> None:
     shutil.copytree(template / "trip-explorer-workflow", destination / "skills" / "trip-explorer-workflow")
     bin_dir = destination / "bin"
     bin_dir.mkdir(parents=True)
-    for name in ("tmux_dashboard.py", "validate_installed.py"):
+    for name in ("cmux_observer.py", "validate_installed.py"):
         shutil.copy2(scripts / name, bin_dir / name)
 
 
@@ -144,8 +144,8 @@ def fresh_install(package: Path, project: Path, args: argparse.Namespace, versio
         config = {
             "documentation": {"no_change_text": args.no_docs_text},
             "guidance": relative_paths(project, args.guidance),
+            "observability": {"cmux": args.cmux},
             "project_name": args.project_name or project.name,
-            "tmux": {"mode": args.tmux},
             "verification": {
                 "broad": args.broad_check,
                 "cleanup": args.cleanup_check,
@@ -187,7 +187,7 @@ def main() -> int:
     parser.add_argument("--focused-check", action="append", default=[])
     parser.add_argument("--broad-check", action="append", default=[])
     parser.add_argument("--cleanup-check", action="append", default=[])
-    parser.add_argument("--tmux", choices=("auto", "off", "attach"), default="auto")
+    parser.add_argument("--cmux", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--no-docs-text", default="No docs updated; behavior/rules unchanged.")
     args = parser.parse_args()
     package = Path(__file__).resolve().parent.parent
