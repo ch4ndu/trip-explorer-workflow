@@ -1,6 +1,6 @@
 ---
 name: trip-explorer-workflow
-description: Run an opt-in Explorer-assisted engineering workflow with repository-grounded planning, exact independent review roles, explicit approval before edits, one retained bounded implementer, verification pacing, per-task timing, and a manager-owned completion gate. Use only when the user invokes $trip-explorer-workflow or explicitly requests this workflow.
+description: Run an opt-in Explorer-assisted engineering workflow with repository-grounded planning, exact independent review roles, explicit approval before edits, proportional exact-ownership implementers, verification pacing, per-task timing, and a manager-owned completion gate. Use only when the user invokes $trip-explorer-workflow or explicitly requests this workflow.
 ---
 
 # TRIP Explorer Workflow
@@ -11,12 +11,13 @@ installed `.agents/trip-explorer/config.json`, the repository's configured
 guidance, and only task-relevant documents. A missing or stale required path or
 verification matrix is a project-adaptation gap; do not invent a substitute.
 
-When cmux is active, run roles as terminal-native `codex exec` processes
-through `.agents/trip-explorer/bin/cmux_observer.py launch`; do not also spawn
-hidden collaboration duplicates. Without cmux, use direct collaboration roles
-with the same pins and gates. Never launch a workflow role through `TRIP-*`,
-`codex-*`, or another orchestration skill/script: that hides the role's normal
-console and can recursively create another worker. Every role prompt must say
+When cmux is active, run roles through the provider-aware
+`.agents/trip-explorer/bin/cmux_observer.py launch`; do not also spawn hidden
+duplicates. Without cmux, use direct collaboration for Codex roles and invoke
+the installed runner directly for an `opus-max` final verifier. Never launch a workflow role through `TRIP-*`,
+`codex-*`, or another orchestration skill/script:
+that hides the role's normal console and can recursively create another worker.
+Every role prompt must say
 that it is already the assigned role and must perform the work directly without
 delegating or launching another Codex/agent process.
 
@@ -29,12 +30,14 @@ delegating or launching another Codex/agent process.
 3. Keep planning read-only until the user approves the exact plan and separately
    authorizes implementation. Editing never implies commit, push, merge, tag,
    version, publish, release, device, destructive, or external authorization.
-4. Preserve unrelated/user changes. Before and after every inspection role,
-   compare HEAD, complete status, tracked/staged binary-diff hashes, hashes of
-   pre-existing untracked files in touched/protected scopes, active ledger hash,
-   and the complete workflow-owned ignored tree. If a protected untracked scope
-   is too large to hash safely, stop and disclose the cost instead of silently
-   weakening attribution.
+4. Preserve unrelated/user changes. Record `HEAD` and the complete changed-path
+   inventory once at entry. For each implementation or inspection unit, declare
+   exact owned, reviewed, shared, and protected paths and compare scoped hashes
+   plus changed-path deltas at handoff. Outside-scope drift is preserved and
+   reported but does not invalidate the unit; owned/shared/protected drift or
+   unsafe attribution pauses it. Freeze the complete candidate diff identity
+   once at integration and final review. Never repeatedly hash the whole tree
+   merely because control passes between roles.
 
 ## Exact roles
 
@@ -44,9 +47,18 @@ Fail closed rather than substituting an unavailable model, effort, or type.
 | --- | --- | --- | --- |
 | Explorer | `explorer` | `gpt-5.6-sol` / `high` | Persistent read-only evidence thread. |
 | Plan reviewer | `default` | `gpt-5.6-sol` / `xhigh` | Retained independent reviewer; five calls maximum. |
-| Implementer/fixer | `worker` | `gpt-5.6-luna` / `max` | One retained bounded writer; never completion owner. |
+| Implementer/fixer | `worker` | `gpt-5.6-terra` / `xhigh` | One retained writer per independent exact-ownership lane; use one lane by default; never integration or completion owner. |
 | Code reviewer | `default` | `gpt-5.6-sol` / `xhigh` | Retained independent reviewer; five ordinary calls. |
-| Final verifier | `default` | `gpt-5.6-sol` / `xhigh` | Fresh verifier of the current candidate. |
+| Final verifier | configured | `sol-xhigh` or `opus-max` | Fresh read-only verifier of the frozen final candidate. |
+
+Read `review.final_reviewer` from the installed config. `sol-xhigh` uses a
+fresh collaboration `default` role pinned to `gpt-5.6-sol` / `xhigh`.
+`opus-max` keeps ordinary review on Sol/xhigh, then invokes the installed role
+runner directly for a Claude Opus/max red-team pass. Its prompt and command
+must disable workflow mode, skills, agents/subagents, delegation, edits,
+builds, tests, generators, and Git/config mutations. Never spawn Opus through
+collaboration or substitute another provider, model, or effort. A missing
+configured provider is a blocking final-gate failure.
 
 For collaboration fallback, launch all with `fork_turns: "none"`. In cmux, the
 installed role runner enforces the same model, effort, and sandbox pins. Before
@@ -69,9 +81,10 @@ completion receipt and final response determine success or ambiguity. Reuse a
 role pane after its process exits. Use a fresh ordinary-console invocation with
 the complete preserved handoff when session resume would require JSON mode.
 
-Normalize one workflow base and role labels to lowercase `[a-z0-9_]+`. Name
-roles `<base>_<role>_g<generation>`, beginning at generation one and never
-reusing a generation. Reuse retained roles while provenance is available;
+Normalize one workflow base, role labels, and optional lane labels to lowercase
+`[a-z0-9_]+`. Name roles `<base>_<role>[_<lane>]_g<generation>`, omitting the
+lane suffix for the default single-writer path. Begin at generation one and
+never reuse a generation. Reuse retained roles while provenance is available;
 rehydrate a lost role at its next generation with exact tuple, authority,
 counters, findings, ownership, and authoritative context.
 
@@ -79,9 +92,14 @@ Every delivered or ambiguous reviewer attempt consumes one round. A creation
 failure proven before delivery consumes none. Never retry uncounted or reset a
 counter. Stop ordinary plan/code review before a sixth call.
 
+The automatic review path is one initial review, one consolidated repair, and
+one retained focused recheck. A third plan- or code-review call never begins
+automatically; it requires an explicit maintainer decision and remains subject
+to the five-call absolute safety cap.
+
 Initialize `final_repair_round=0` with `code_round`. After ordinary review
 convergence, a final-verifier change request may consume exactly one dedicated
-consolidated Luna repair and retained-reviewer recheck, including when
+consolidated Terra repair and retained-reviewer recheck, including when
 `code_round==5`. It never changes the ordinary counter and cannot repair
 ordinary-review nonconvergence.
 
@@ -147,11 +165,11 @@ neither invocation signal is present.
 
 Use one cmux workspace with the manager pane plus one unfocused plain terminal
 pane per active role. Launch each role through `cmux_observer.py launch`, which
-runs `cmux_role_runner.py` and Codex's ordinary verbose console mode. Do not
-pass `--json`, replace the stream with summaries, or inject extra Git
-status/diff commands. The visible stream is the public console output that a
-normal `codex exec` task produces, including tool activity and file operations.
-The runner may add only a short role/pin header and completion line.
+runs `cmux_role_runner.py` and the selected provider's ordinary console mode.
+Do not pass `--json`, replace the stream with summaries, or inject extra Git
+status/diff commands. The visible stream is the selected provider's public
+console output, including the tool activity and file operations that provider
+exposes. The runner may add only a short role/pin header and completion line.
 
 Keep user interaction and authority decisions in the manager pane. Role panes
 are passive observation surfaces by convention; do not add input locks, key
@@ -200,6 +218,9 @@ infrastructure boundary.
    contracts, consumers, tests, contradictions, uncertainties, and decisions.
 2. Interpret evidence and draft the file-level plan yourself with scope,
    architecture, edge cases, docs, verification, and exclusions.
+   Apply the complexity expansion decision gate below to every proposed
+   mechanism before plan review. If it triggers, obtain the user's decision
+   before selecting that mechanism in the plan.
 3. Before plan review, classify exactly once:
    - **bounded:** one tightly coupled outcome; ordinary multi-file/layer
      traversal is not automatically broad;
@@ -208,68 +229,143 @@ infrastructure boundary.
      contracts;
    - **program-sized:** multiple independently reviewable outcomes or major
      subsystem/platform slices with materially long work.
-4. For program-sized work, expose coherent slices, ownership, verification,
+4. For every task, create a concise ownership/dependency map. Bounded work uses
+   one owner without lane ceremony. When two or more independent outcomes can
+   materially shorten the work, identify exact owned paths, shared/protected
+   seams, dependency edges, focused checks, integration order, and one manager
+   integration/documentation owner. Complete mutable shared seams first, then
+   run only disjoint lanes concurrently. If safe ownership or separable inputs
+   cannot be proven, use one writer.
+5. For program-sized work, expose coherent slices, ownership, verification,
    rough elapsed range, uncertainty, and cost. Obtain an explicit sliced versus
    consolidated choice. Slices use bounded outcome matrices. Consolidated work
-   remains sequential bounded Luna waves and receives one aggregate plan matrix
-   from combined blast radius. Never silently create branches/releases/workflows
-   or override a one-go choice. Reclassify after substantive scope change.
-5. Have the retained plan reviewer return exactly `APPROVED`,
+   uses the same dependency-aware lanes: finish blocking seams, run independent
+   exact-ownership lanes concurrently, integrate once, and use one aggregate
+   plan matrix. A one-go choice means one approved program and integration
+   cycle, not one monolithic writer. Never silently create branches, releases,
+   or workflows or override that choice. Reclassify after substantive scope
+   change.
+6. Have the retained plan reviewer return exactly `APPROVED`,
    `REQUEST_CHANGES`, or `NEEDS_REWORK`. Preserve every finding/disposition and
-   revise/re-review until approval or the five-call stop. Then obtain exact-plan
+   use one initial review and one retained recheck after consolidated revisions.
+   If the recheck remains open, stop for a maintainer decision before any third
+   call; the five-call absolute cap still applies. Then obtain exact-plan
    approval and separate implementation authorization.
+
+## Complexity expansion decision gate
+
+Implementation authorization covers the approved outcome and described
+solution shape. It does not authorize an unplanned permanent framework,
+analyzer, linter, parser or compiler surrogate, code generator, background
+subsystem, module, dependency, integration harness, test framework, duplicated
+bootstrap, or other support system. Apply this gate while planning and again
+before implementation or review-driven repair. Treat support or test
+infrastructure with a maintenance surface materially larger than the behavior
+it protects as the same kind of expansion. The single justified causal test
+using existing seams does not trigger this complexity gate, though the separate
+test-expansion gate below still applies.
+
+Before editing an expansion, stop the affected writer or repair and present the
+user with:
+
+- the required outcome and evidence for the gap;
+- the smallest adequate solution and its focused verification;
+- the proposed expansion and why the smaller solution is insufficient;
+- the expected permanent footprint in files, approximate code and test size,
+  dependencies, build or CI runtime, and ongoing maintenance; and
+- a recommendation.
+
+Wait for an explicit choice. When planning proposes the expansion, obtain that
+choice before plan review or approval and record it in the plan. When the need
+emerges later, pause the affected edits. Plan approval, general implementation
+authority, assigned ownership, or reviewer severity does not approve an
+expansion that was not presented this way. A reviewer may identify a gap but
+cannot authorize new scope. Require every implementation and accepted-finding
+repair prompt to return `scope-expansion-request` with this comparison before
+editing the expansion. Continue only non-overlapping approved work that cannot
+prejudice the decision. When classification is uncertain, pause and ask.
+
+New automated tests default to zero for each requested behavior, accepted
+finding, or review repair, and every outcome names the shortest exact manual
+validation path. A feature or bug fix does not automatically require a
+regression test. Add at most one cheap causal test only when it protects a
+meaningful deterministic app-owned risk, existing coverage, source tracing,
+compilation, and manual validation are insufficient, and it reuses existing
+test seams without new support machinery.
+
+Pause before writing a second new test for one bounded outcome; more than three
+new tests across a program-sized task; roughly 100 lines of test/support code
+for one outcome; a production seam primarily for tests; a new fake/helper
+framework, scheduler model, integration/server/device harness, or duplicated
+bootstrap; exhaustive suspension, callback, scheduler, or syntax permutations;
+or aggregate test growth materially larger than the production change.
+
+The pause reports the distinct guarantee of each additional case, why manual
+validation and existing evidence are insufficient, projected tests and
+approximate lines, new seams or fixtures, runtime, maintenance, and the manager
+recommendation. Wait for the maintainer's decision. These thresholds trigger a
+conversation rather than an automatic rejection or a coverage quota. Reviewer
+severity or the word "mandatory" never bypasses this gate.
 
 ## Authorized implementation and review
 
-1. Ask Explorer for a bounded implementation capsule with outcome,
-   classification, constraints, approved plan/snapshot, paths/contracts,
-   acceptance checks, docs, ownership/protection, ignored artifacts, and risks.
-2. Reconcile it yourself, then launch one retained Luna writer. The worker must
-   preserve concurrent changes, stay within explicit ownership, and write
-   focused tests that establish the intended causal boundary. For a bounded
-   outcome, state that the approved plan is the execution specification:
-   inspect only assigned paths and directly invoked helpers needed to implement
-   and compile the change; do not reopen settled outcome, architecture,
-   ownership, exclusions, test/documentation choices, or rejected alternatives.
-   Name the task-specific high-risk invariants, then require the specified
-   mechanism, prescribed focused checks, and a direct return. Apply the same
-   contract to bounded continuations and accepted-finding repairs. If execution
-   requires broader discovery or a changed decision, return
-   `scope-expansion-request` instead of redesigning the plan.
-3. After each coherent wave, inspect effective behavior and evidence, run diff
-   hygiene plus the affected formatter/focused test before review, apply the
-   repository documentation policy, and request only material Explorer deltas.
-4. Consolidate routine failures. A material scope/product/architecture change
-   pauses edits and returns through plan review, approval, and authorization.
-5. Start fresh independent code review with `code_round=0`. Require exactly
-   one terminal `APPROVED`, `REQUEST_CHANGES`, or `NEEDS_REWORK`. Malformed
-   output consumes the attempted round. `NEEDS_REWORK` stops; `REQUEST_CHANGES`
-   enters manager disposition. The manager adjudicates every finding and gives all accepted
-   findings from a round to one consolidated Luna repair wave. Re-run only the
-   invalidated verification matrix, then return to the same reviewer. Stop on
-   approval, structural rework, or exhausted ordinary budget.
+1. Ask Explorer for an implementation capsule with outcome, classification,
+   constraints, approved plan/snapshot, contracts, acceptance checks, docs,
+   ignored artifacts, risks, and the ownership/dependency map.
+2. Reconcile it yourself, then launch the single retained Terra writer for
+   bounded work or one retained Terra writer per proven disjoint lane. Give
+   every writer exact owned and protected paths, shared-seam state,
+   dependencies, the zero-by-default automated-test decision, shortest manual
+   validation path, any justified test count/support size, and integration order.
+   Writers preserve concurrent
+   changes, never edit another lane or shared integration/docs surface, and
+   return `scope-expansion-request` instead of redesigning the approved plan.
+   Multiple lanes may write concurrently only while their mutable inputs and
+   output paths remain disjoint; otherwise use one writer or a shared-seam
+   barrier. Writers never own integration or completion.
+3. Name exactly one build owner and one build slot for the checkout. Concurrent
+   writers return requested checks and yield at a coherent source checkpoint;
+   only the build owner runs write-producing builds, tests, compiles,
+   formatters, generators, or shared-daemon cleanup. Batch compatible checks.
+   A check may overlap another writer only when that writer cannot mutate any
+   input to it; otherwise pause writers for the check.
+4. After all relevant writers yield, the manager integrates once, inspects
+   effective behavior and the complete candidate diff, applies documentation
+   policy, and runs diff hygiene plus focused checks through the build owner.
+   Consolidate routine failures. A material scope, product, or architecture
+   change pauses edits and returns through plan review and authorization.
+5. Start one independent integrated code review with `code_round=0`. Require
+   exactly one terminal `APPROVED`, `REQUEST_CHANGES`, or `NEEDS_REWORK`.
+   The manager decides whether each finding is a current defect separately from
+   whether its proposed remedy is proportionate. Consolidate accepted findings
+   into one repair batch, parallelizing only still-disjoint ownership, then run
+   focused invalidated checks through the build owner and give the same reviewer
+   one retained recheck. If that recheck does not approve, stop for a maintainer
+   decision before any third call; the five-call absolute cap still applies.
 
 Do not add permanent integration/server/bootstrap/UI/screenshot/device harnesses
-without explicit user authorization. Prefer existing helpers, focused tests,
-targeted probes, and reported manual boundaries.
+without explicit user authorization. Prefer source tracing, existing coverage,
+affected compilation, and reported manual boundaries. Do not run a device,
+emulator, simulator, or live runtime path unless the current request explicitly
+authorizes it.
 
 ## Verification pacing and conformance
 
-During implementation and ordinary repair, run focused behavior checks and
-affected module/source-set/platform compiles from project configuration. Reuse
-evidence only while relevant files, contracts, build inputs, and configuration
-are unchanged; record every invalidation. Never repeat a broad matrix solely
-because a review round is new.
+During implementation and ordinary repair, the named build owner runs focused
+behavior checks and affected module/source-set/platform compiles from project
+configuration. Reuse evidence only while relevant files, contracts, build
+inputs, and configuration are unchanged; record every invalidation. Never
+repeat a broad matrix solely because a review round is new.
 
-Accept a focused test as causal evidence only when it would fail if the guarded
-behavior were bypassed. For permission or early-return paths, assert the outward
-result, make forbidden downstream work observable with a counter, spy, or
-fail-fast fake, and assert zero calls or side effects. For visibility and route
-gates, cover disabled exclusion/rejection and the enabled control when that
-branch remains in production. Do not count a mock that independently returns
-the expected denial, a compile-only check, or an assertion disconnected from
-the production path. Prefer existing helpers; this rule does not authorize a
-new integration harness, server fixture, simulator, emulator, or device run.
+When the one optional focused test is justified, accept it as causal evidence
+only when it would fail if the guarded behavior were bypassed. For a permission
+or early-return path, one case may assert both the outward result and zero
+downstream effects using an existing counter, spy, or fail-fast fake. Do not
+automatically add an enabled control, boundary permutation, or second case;
+that crosses the test-expansion gate. Do not count a mock that independently
+returns the expected denial, a compile-only check, or an assertion disconnected
+from the production path. This rule does not authorize a new integration
+harness, server fixture, simulator, emulator, or device run.
 
 Write a verification receipt for every completed check: candidate Git/diff
 identity, command or inspection, covered acceptance rows/platforms, relevant
@@ -280,9 +376,10 @@ lightweight consistency and diff hygiene; rebuild only artifacts whose embedded
 metadata changed. Record a reason whenever a full gate is repeated, and count
 unnecessary conservative duplication separately in the final timing report.
 
-After ordinary convergence, run exactly one applicable final matrix for the
-candidate entering final verification. Bounded work uses the configured
-proportionate plan matrix. Broad/project-wide work uses configured broad checks.
+After ordinary review and its retained recheck converge, run exactly one
+post-review final matrix for the stable integrated candidate entering final
+verification. Bounded work uses the configured proportionate plan matrix.
+Broad/project-wide work uses configured broad checks.
 Sliced program outcomes use bounded matrices; a consolidated program uses one
 aggregate plan-specific matrix across all affected outcomes/platforms. Run a
 broad check earlier only when a broad contract itself changed and name why
@@ -306,27 +403,38 @@ acyclic direction, measured current scope, and material reduction.
 ## Fresh final gate
 
 1. Request a no-verdict Explorer traceability packet.
-2. Launch a fresh exact final verifier with authoritative paths/evidence only.
-   Require exactly one `APPROVED`, `REQUEST_CHANGES`, or `NEEDS_REWORK`.
+2. Launch the configured fresh exact final verifier with authoritative
+   paths/evidence only. For `sol-xhigh`, use the collaboration role above. For
+   `opus-max`, invoke `.agents/trip-explorer/bin/cmux_role_runner.py` directly
+   with role `final_verifier` even when cmux is inactive; the runner enforces
+   safe mode, no slash commands/workflows, Opus/max, and the read-only tool
+   contract. Give it the same frozen candidate and verdict schema; do not ask
+   it to implement, test, or orchestrate. Require exactly one `APPROVED`,
+   `REQUEST_CHANGES`, or `NEEDS_REWORK`.
    `APPROVED` proceeds to the manager gate. A malformed result fails the gate.
    `NEEDS_REWORK` is structural and ends incomplete without consuming the
    dedicated repair. Only `REQUEST_CHANGES` may enter step 3.
 3. On `REQUEST_CHANGES`, consume the one dedicated repair before delivery,
-   adjudicate into one Luna wave, run invalidated focused checks and one fresh
-   applicable final matrix, then require the retained code reviewer to return
-   explicit `APPROVED`. `REQUEST_CHANGES`, `NEEDS_REWORK`, malformed output, or
-   delivery failure from that recheck ends incomplete.
+   adjudicate accepted defects separately from proposed remedies, consolidate
+   the smallest approved fixes, and run invalidated focused checks through the
+   build owner. Reuse unaffected final-matrix evidence; repeat the aggregate
+   matrix only when the repair changes a shared, build, dependency, packaging,
+   or release input that invalidates it. Then require the retained code reviewer
+   to return explicit `APPROVED`. `REQUEST_CHANGES`, `NEEDS_REWORK`, malformed
+   output, or delivery failure from that recheck ends incomplete.
    Refresh every conformance dimension invalidated by repair; remaining
-   divergence ends incomplete. Only then launch one second fresh verifier. Its
-   `REQUEST_CHANGES`, `NEEDS_REWORK`, or malformed output ends incomplete;
-   never grant a second cycle.
+   divergence ends incomplete. Only then launch one second verifier. Under
+   `opus-max`, make this a focused disposition pass over the prior findings,
+   accepted fixes, and current candidate rather than another open-ended full
+   audit. Its `REQUEST_CHANGES`, `NEEDS_REWORK`, or malformed output ends
+   incomplete; never grant a second cycle.
 4. The manager rereads request/plan/diff, traces every requested behavior and
    platform, consumes fresh evidence, and runs only missing/invalidated
    configured dimensions. Apply project documentation policy and separate
    request verification, builds, tests, manual/device evidence, docs, and risk.
 5. The manager alone declares completion. Stop at verified implementation by
    default. Require separate authority for Git integration or release.
-6. Report a Luna-max quality assessment from observed ownership, review rounds,
+6. Report a Terra-xhigh quality assessment from observed ownership, review rounds,
    finding severity/repetition, repair regressions, manager corrections,
    documentation compliance, and retained-context behavior.
 

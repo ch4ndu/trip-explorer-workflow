@@ -146,6 +146,7 @@ def fresh_install(package: Path, project: Path, args: argparse.Namespace, versio
             "guidance": relative_paths(project, args.guidance),
             "observability": {"cmux": args.cmux},
             "project_name": args.project_name or project.name,
+            "review": {"final_reviewer": args.final_reviewer},
             "verification": {
                 "broad": args.broad_check,
                 "cleanup": args.cleanup_check,
@@ -188,6 +189,7 @@ def main() -> int:
     parser.add_argument("--broad-check", action="append", default=[])
     parser.add_argument("--cleanup-check", action="append", default=[])
     parser.add_argument("--cmux", choices=("auto", "on", "off"), default="auto")
+    parser.add_argument("--final-reviewer", choices=("sol-xhigh", "opus-max"), default="sol-xhigh")
     parser.add_argument("--no-docs-text", default="No docs updated; behavior/rules unchanged.")
     args = parser.parse_args()
     package = Path(__file__).resolve().parent.parent

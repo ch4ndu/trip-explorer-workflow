@@ -79,16 +79,36 @@ def main() -> int:
             "No phase has a time budget",
             "cmux_observer.py",
             "cmux_role_runner.py",
-            "ordinary verbose console",
+            "selected provider's ordinary console",
             "`--json`",
             "Never launch a workflow role through `TRIP-*`",
             "Never send prompt, correction, stop, or follow-up prose directly",
             "never call `cmux markdown` or `cmux diff`",
             "manager alone declares completion",
+            "`gpt-5.6-terra` / `xhigh`",
+            "review.final_reviewer",
+            "`opus-max`",
+            "ownership/dependency map",
+            "one build owner",
+            "New automated tests default to zero",
+            "second new test",
+            "one initial review",
+            "one retained focused recheck",
+            "scoped hashes",
+            "post-review final matrix",
         )
         for value in required_terms:
             if value not in template:
                 problems.append(f"generic workflow missing contract: {value}")
+        forbidden_contracts = (
+            "one retained bounded implementer",
+            "One retained bounded writer",
+            "remains sequential bounded Terra waves",
+            "launch one retained Terra writer",
+        )
+        for value in forbidden_contracts:
+            if value in template:
+                problems.append(f"generic workflow retains obsolete contract: {value}")
     report = {"problems": problems, "valid": not problems, "version": (root / "VERSION").read_text().strip() if (root / "VERSION").is_file() else None}
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if not problems else 1

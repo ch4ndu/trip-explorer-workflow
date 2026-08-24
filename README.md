@@ -24,8 +24,14 @@ python3 trip-explorer-install/scripts/install.py \
   --guidance AGENTS.md \
   --focused-check "npm test" \
   --broad-check "npm run verify" \
+  --final-reviewer opus-max \
   --cmux auto
 ```
+
+`--final-reviewer sol-xhigh` is the default. Select `opus-max` to retain Sol
+for ordinary plan/code review and use one direct, read-only Claude Opus/max
+red-team pass on the frozen final candidate. The implementer/fixer is always
+Terra/xhigh.
 
 The project receives the workflow under `.agents/skills/` and a versioned
 manifest/base under `.agents/trip-explorer/`. Existing installations are never
@@ -41,12 +47,12 @@ and evidence-backed efficiency opportunities. Timers never impose deadlines.
 
 `--cmux auto` is the default. When the `cmux` CLI and socket are reachable, the
 workflow uses the active cmux workspace for the manager plus one unfocused
-plain terminal pane per active role. Each role is a terminal-native `codex
-exec` process, so its pane shows ordinary verbose Codex console output instead
-of a condensed ledger. Roles and follow-up turns launch directly through the
-pinned runner, never through another `TRIP-*` or `codex-*` orchestration wrapper
-and never by sending prose to an idle shell. Hook-disabled sessions resolve the
-current cmux workspace explicitly. The workflow does not
+plain terminal pane per active role. Each role is launched by the pinned
+provider-aware runner, so its pane shows the selected provider's ordinary
+console output instead of a condensed ledger. Roles and follow-up turns launch
+directly through the runner, never through another `TRIP-*` or `codex-*`
+orchestration wrapper and never by sending prose to an idle shell. Hook-disabled
+sessions resolve the current cmux workspace explicitly. The workflow does not
 add post-patch Git status/diff commands, pane-locking machinery, Markdown
 previews, diff previews, browsers, or simulators. The user keeps all
 interaction in the manager pane; role panes
@@ -61,6 +67,19 @@ checks a silent role before recovery. Focused tests must prove causal boundaries
 with observable downstream controls rather than matching return values alone.
 Writers must publish a warning and pause before material scope expansion so the
 user can intervene through the normal Codex conversation.
+
+## Proportional execution for every task
+
+Every task gets a concise ownership/dependency map. Tightly coupled work uses
+one retained writer; independent exact-file lanes may run concurrently after
+shared seams are frozen. One manager-owned build slot serializes commands that
+share build state. New automated tests default to zero; most feature behavior
+uses a concise manual validation path. At most one cheap causal case may be
+added for a clearly justified deterministic risk, while a second case or any
+new test machinery pauses for approval. The manager integrates once, runs one
+independent review and one retained recheck, then runs one applicable
+post-review final matrix. These rules apply to bounded, broad, sliced, and
+consolidated work—not only audit remediation.
 
 ## Validate
 

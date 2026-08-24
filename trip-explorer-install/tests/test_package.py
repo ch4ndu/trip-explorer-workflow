@@ -53,6 +53,7 @@ class PackageTest(unittest.TestCase):
             config = project / ".agents/trip-explorer/config.json"
             data = json.loads(config.read_text())
             self.assertEqual(data["observability"]["cmux"], "auto")
+            self.assertEqual(data["review"]["final_reviewer"], "sol-xhigh")
             self.assertNotIn("tmux", data)
             data["documentation"]["no_change_text"] = "No durable rule changed."
             config.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
@@ -62,6 +63,19 @@ class PackageTest(unittest.TestCase):
             upgrade = command(str(SCRIPTS / "install.py"), "--project", str(project))
             self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
             self.assertEqual(json.loads(upgrade.stdout)["result"], "already-current")
+
+    def test_fresh_install_selects_opus_final_reviewer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = self.project(Path(temporary))
+            install = command(
+                str(SCRIPTS / "install.py"), "--project", str(project),
+                "--final-reviewer", "opus-max",
+            )
+            self.assertEqual(install.returncode, 0, install.stderr)
+            config = json.loads((project / ".agents/trip-explorer/config.json").read_text())
+            self.assertEqual(config["review"]["final_reviewer"], "opus-max")
+            validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
+            self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
 
     def test_cmux_observer_falls_back_without_cmux(self) -> None:
         environment = os.environ.copy()
@@ -205,7 +219,7 @@ class PackageTest(unittest.TestCase):
             )
             self.assertEqual(launched.returncode, 0, launched.stderr)
             report = json.loads(launched.stdout)
-            self.assertEqual(report["projection"], "ordinary-codex-console")
+            self.assertEqual(report["projection"], "ordinary-role-console")
             commands = command_log.read_text()
             self.assertIn("new-pane --type terminal", commands)
             self.assertIn("--focus false", commands)
@@ -253,12 +267,61 @@ class PackageTest(unittest.TestCase):
             self.assertNotIn("--json", args)
             self.assertNotIn("--approve-for-me", args)
             self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
-            self.assertEqual(args[args.index("--model") + 1], "gpt-5.6-luna")
+            self.assertEqual(args[args.index("--model") + 1], "gpt-5.6-terra")
+            effort_arg = args[args.index("-c") + 1]
+            self.assertEqual(effort_arg, 'model_reasoning_effort="xhigh"')
             role_prompt = args[-1]
             self.assertIn("already the TRIP Explorer workflow's implementer role", role_prompt)
             self.assertIn("Do not invoke any TRIP-* or codex-* orchestration", role_prompt)
             self.assertTrue(role_prompt.endswith(prompt.read_text()))
             self.assertEqual(json.loads(completion.read_text())["exit_code"], 0)
+
+    def test_role_runner_uses_direct_safe_opus_final_verifier(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            state = project / ".agents/trip-explorer"
+            state.mkdir(parents=True)
+            (state / "config.json").write_text(
+                json.dumps({"review": {"final_reviewer": "opus-max"}}) + "\n"
+            )
+            runtime = project / ".local/trip-explorer/test/runtime"
+            runtime.mkdir(parents=True)
+            prompt = runtime / "prompt.txt"
+            result = runtime / "result.txt"
+            completion = runtime / "complete.json"
+            prompt.write_text("Review the frozen candidate and return a verdict.\n")
+            command_log = root / "claude-args.json"
+            fake = root / "claude"
+            fake.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, pathlib, sys\n"
+                "pathlib.Path(os.environ['CLAUDE_TEST_LOG']).write_text(json.dumps(sys.argv[1:]))\n"
+                "print('APPROVED')\n"
+            )
+            fake.chmod(0o755)
+            environment = os.environ.copy()
+            environment["PATH"] = str(root) + os.pathsep + environment["PATH"]
+            environment["CLAUDE_TEST_LOG"] = str(command_log)
+            run = command(
+                str(SCRIPTS / "cmux_role_runner.py"), "--role", "final_verifier",
+                "--project", str(project), "--prompt-file", str(prompt),
+                "--result-file", str(result), "--completion-file", str(completion),
+                env=environment,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("APPROVED", run.stdout)
+            args = json.loads(command_log.read_text())
+            self.assertIn("--safe-mode", args)
+            self.assertIn("--disable-slash-commands", args)
+            self.assertEqual(args[args.index("--model") + 1], "opus")
+            self.assertEqual(args[args.index("--effort") + 1], "max")
+            self.assertIn("Edit", args[args.index("--disallowedTools") + 1:])
+            self.assertIn("Do not use workflow mode", args[-1])
+            self.assertEqual(result.read_text(), "APPROVED\n")
+            receipt = json.loads(completion.read_text())
+            self.assertEqual(receipt["provider"], "anthropic")
+            self.assertEqual(receipt["model"], "opus")
 
     def test_role_runner_bypasses_cmux_codex_shim(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

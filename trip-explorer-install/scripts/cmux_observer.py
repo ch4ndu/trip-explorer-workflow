@@ -146,7 +146,7 @@ def launch(args: argparse.Namespace, binary: str) -> int:
             return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
         if completed.returncode != 0:
             return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
-    return result(True, projection="ordinary-codex-console", workspace=args.workspace, surface=surface)
+    return result(True, projection="ordinary-role-console", workspace=args.workspace, surface=surface)
 
 
 def start(args: argparse.Namespace, binary: str) -> int:
