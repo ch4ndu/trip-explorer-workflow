@@ -13,9 +13,11 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
 
 VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+TEST_COVERAGE_LEVELS = ("minimal", "moderate", "extensive")
 
 
 def hash_tree(root: Path) -> dict[str, str]:
@@ -108,7 +110,7 @@ def copy_package(template: Path, destination: Path, scripts: Path) -> None:
         shutil.copy2(scripts / name, bin_dir / name)
 
 
-def stage_upgrade(package: Path, project: Path, version: str) -> Path:
+def stage_upgrade(package: Path, project: Path, version: str, requested_coverage: Optional[str]) -> Path:
     target = safe_destination(project, f".local/trip-explorer/upgrade/{version}")
     if target.exists():
         raise RuntimeError(f"upgrade staging already exists: {target}")
@@ -117,14 +119,23 @@ def stage_upgrade(package: Path, project: Path, version: str) -> Path:
         staged = Path(temporary)
         copy_package(package / "assets" / "templates", staged / "new-base", package / "scripts")
         current = json.loads((project / ".agents" / "trip-explorer" / "manifest.json").read_text())
+        config = json.loads((project / ".agents" / "trip-explorer" / "config.json").read_text())
+        testing = config.get("testing")
+        configured_coverage = testing.get("coverage") if isinstance(testing, dict) else None
+        selected_coverage = requested_coverage or configured_coverage
         handoff = {
             "action": "compare installed base, current customization, and new-base; apply only after explicit approval",
             "current_manifest": str(project / ".agents" / "trip-explorer" / "manifest.json"),
             "current_version": current["version"],
             "new_base": hash_tree(staged / "new-base"),
             "project_config": str(project / ".agents" / "trip-explorer" / "config.json"),
+            "test_coverage": selected_coverage,
             "target_version": version,
         }
+        if selected_coverage not in TEST_COVERAGE_LEVELS:
+            handoff["required_configuration_decision"] = (
+                "choose testing.coverage: minimal, moderate, or extensive before applying the upgrade"
+            )
         (staged / "handoff.json").write_text(json.dumps(handoff, indent=2, sort_keys=True) + "\n")
         staged.rename(target)
     return target
@@ -147,6 +158,7 @@ def fresh_install(package: Path, project: Path, args: argparse.Namespace, versio
             "observability": {"cmux": args.cmux},
             "project_name": args.project_name or project.name,
             "review": {"final_reviewer": args.final_reviewer},
+            "testing": {"coverage": args.test_coverage},
             "verification": {
                 "broad": args.broad_check,
                 "cleanup": args.cleanup_check,
@@ -188,6 +200,10 @@ def main() -> int:
     parser.add_argument("--focused-check", action="append", default=[])
     parser.add_argument("--broad-check", action="append", default=[])
     parser.add_argument("--cleanup-check", action="append", default=[])
+    parser.add_argument(
+        "--test-coverage", choices=TEST_COVERAGE_LEVELS,
+        help="required for fresh installs: minimal, moderate, or extensive automated-test coverage",
+    )
     parser.add_argument("--cmux", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--final-reviewer", choices=("sol-xhigh", "opus-max"), default="sol-xhigh")
     parser.add_argument("--no-docs-text", default="No docs updated; behavior/rules unchanged.")
@@ -196,10 +212,16 @@ def main() -> int:
     version = package.joinpath("VERSION").read_text().strip()
     version_tuple(version)
     project = repository(args.project)
-    ensure_local_ignore(project)
     state = project / ".agents" / "trip-explorer" / "manifest.json"
+    skill_exists = (project / ".agents" / "skills" / "trip-explorer-workflow").exists()
+    if not state.exists() and not skill_exists and args.test_coverage is None:
+        print(
+            "error: fresh install requires --test-coverage with one of: minimal, moderate, extensive",
+            file=os.sys.stderr,
+        )
+        return 1
+    ensure_local_ignore(project)
     try:
-        skill_exists = (project / ".agents" / "skills" / "trip-explorer-workflow").exists()
         if state.exists() != skill_exists:
             raise RuntimeError("partial installation detected; reconcile the skill and manifest before retrying")
         if state.exists():
@@ -211,7 +233,7 @@ def main() -> int:
                 return 0
             if target_key < current_key:
                 raise RuntimeError(f"refusing package downgrade from {current} to {version}")
-            staging = stage_upgrade(package, project, version)
+            staging = stage_upgrade(package, project, version, args.test_coverage)
             print(json.dumps({"result": "upgrade-staged", "staging": str(staging), "version": version}, sort_keys=True))
         else:
             manifest = fresh_install(package, project, args, version)

@@ -36,10 +36,17 @@ class PackageTest(unittest.TestCase):
                 str(SCRIPTS / "install.py"), "--project", str(project),
                 "--guidance", "AGENTS.md", "--focused-check", "make test",
                 "--broad-check", "make verify",
+                "--test-coverage", "minimal",
             )
             self.assertEqual(install.returncode, 0, install.stderr)
             self.assertEqual(json.loads(install.stdout)["result"], "installed")
             self.assertTrue((project / ".agents/skills/trip-explorer-workflow/SKILL.md").is_file())
+            installed_workflow = (project / ".agents/skills/trip-explorer-workflow/SKILL.md").read_text()
+            self.assertIn("## Essential code readability contract", installed_workflow)
+            self.assertIn("Comments and KDoc are brief", installed_workflow)
+            self.assertIn("Judge comments by meaning rather than count", installed_workflow)
+            self.assertIn("every implementation and accepted-finding repair prompt", installed_workflow)
+            self.assertIn("every changed comment and KDoc", installed_workflow)
             self.assertTrue((project / ".agents/trip-explorer/bin/validate_installed.py").is_file())
             self.assertTrue((project / ".agents/trip-explorer/bin/cmux_observer.py").is_file())
             self.assertTrue((project / ".agents/trip-explorer/bin/cmux_role_runner.py").is_file())
@@ -54,6 +61,7 @@ class PackageTest(unittest.TestCase):
             data = json.loads(config.read_text())
             self.assertEqual(data["observability"]["cmux"], "auto")
             self.assertEqual(data["review"]["final_reviewer"], "sol-xhigh")
+            self.assertEqual(data["testing"]["coverage"], "minimal")
             self.assertNotIn("tmux", data)
             data["documentation"]["no_change_text"] = "No durable rule changed."
             config.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
@@ -70,12 +78,69 @@ class PackageTest(unittest.TestCase):
             install = command(
                 str(SCRIPTS / "install.py"), "--project", str(project),
                 "--final-reviewer", "opus-max",
+                "--test-coverage", "minimal",
             )
             self.assertEqual(install.returncode, 0, install.stderr)
             config = json.loads((project / ".agents/trip-explorer/config.json").read_text())
             self.assertEqual(config["review"]["final_reviewer"], "opus-max")
             validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
             self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
+
+    def test_previous_install_stages_readability_contract_upgrade(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = self.project(Path(temporary))
+            install = command(
+                str(SCRIPTS / "install.py"), "--project", str(project),
+                "--test-coverage", "minimal",
+            )
+            self.assertEqual(install.returncode, 0, install.stderr)
+
+            manifest_path = project / ".agents/trip-explorer/manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["version"] = "0.6.0"
+            manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+
+            config_path = project / ".agents/trip-explorer/config.json"
+            config = json.loads(config_path.read_text())
+            del config["testing"]
+            config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
+
+            upgrade = command(
+                str(SCRIPTS / "install.py"), "--project", str(project),
+                "--test-coverage", "moderate",
+            )
+            self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
+            report = json.loads(upgrade.stdout)
+            self.assertEqual(report["result"], "upgrade-staged")
+            self.assertEqual(report["version"], "0.7.0")
+
+            staged = Path(report["staging"])
+            handoff = json.loads((staged / "handoff.json").read_text())
+            self.assertEqual(handoff["current_version"], "0.6.0")
+            self.assertEqual(handoff["target_version"], "0.7.0")
+            self.assertEqual(handoff["test_coverage"], "moderate")
+            staged_workflow = staged / "new-base/skills/trip-explorer-workflow/SKILL.md"
+            self.assertIn("## Essential code readability contract", staged_workflow.read_text())
+
+    def test_fresh_install_requires_and_preserves_test_coverage_choice(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            missing_project = self.project(Path(temporary))
+            missing = command(str(SCRIPTS / "install.py"), "--project", str(missing_project))
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("minimal, moderate, extensive", missing.stderr)
+
+        for coverage in ("minimal", "moderate", "extensive"):
+            with self.subTest(coverage=coverage), tempfile.TemporaryDirectory() as temporary:
+                project = self.project(Path(temporary))
+                install = command(
+                    str(SCRIPTS / "install.py"), "--project", str(project),
+                    "--test-coverage", coverage,
+                )
+                self.assertEqual(install.returncode, 0, install.stderr)
+                config = json.loads((project / ".agents/trip-explorer/config.json").read_text())
+                self.assertEqual(config["testing"]["coverage"], coverage)
+                validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
+                self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
 
     def test_cmux_observer_falls_back_without_cmux(self) -> None:
         environment = os.environ.copy()
@@ -377,13 +442,19 @@ class PackageTest(unittest.TestCase):
             child.mkdir()
             wrong_root = command(str(SCRIPTS / "install.py"), "--project", str(child))
             self.assertNotEqual(wrong_root.returncode, 0)
-            escape = command(str(SCRIPTS / "install.py"), "--project", str(project), "--guidance", "../outside")
+            escape = command(
+                str(SCRIPTS / "install.py"), "--project", str(project),
+                "--guidance", "../outside", "--test-coverage", "minimal",
+            )
             self.assertNotEqual(escape.returncode, 0)
 
     def test_custom_config_rejects_escaping_guidance(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = self.project(Path(temporary))
-            install = command(str(SCRIPTS / "install.py"), "--project", str(project), "--guidance", "AGENTS.md")
+            install = command(
+                str(SCRIPTS / "install.py"), "--project", str(project),
+                "--guidance", "AGENTS.md", "--test-coverage", "minimal",
+            )
             self.assertEqual(install.returncode, 0, install.stderr)
             config = project / ".agents/trip-explorer/config.json"
             data = json.loads(config.read_text())
@@ -400,7 +471,10 @@ class PackageTest(unittest.TestCase):
             docs.mkdir()
             (docs / "GUIDE.md").write_text("# Guide\n")
             (project / "guide-alias").symlink_to(docs, target_is_directory=True)
-            install = command(str(SCRIPTS / "install.py"), "--project", str(project))
+            install = command(
+                str(SCRIPTS / "install.py"), "--project", str(project),
+                "--test-coverage", "minimal",
+            )
             self.assertEqual(install.returncode, 0, install.stderr)
             config = project / ".agents/trip-explorer/config.json"
             data = json.loads(config.read_text())

@@ -25,6 +25,7 @@ def config_valid(data: object, project: Path) -> bool:
     documentation = data.get("documentation")
     observability = data.get("observability")
     review = data.get("review")
+    testing = data.get("testing")
     guidance = data.get("guidance")
     guidance_valid = isinstance(guidance, list)
     if guidance_valid:
@@ -60,6 +61,8 @@ def config_valid(data: object, project: Path) -> bool:
         and observability.get("cmux") in ("auto", "on", "off")
         and isinstance(review, dict)
         and review.get("final_reviewer") in ("sol-xhigh", "opus-max")
+        and isinstance(testing, dict)
+        and testing.get("coverage") in ("minimal", "moderate", "extensive")
     )
 
 

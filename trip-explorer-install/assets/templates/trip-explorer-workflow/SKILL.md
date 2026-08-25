@@ -10,6 +10,8 @@ manager as the only user-facing orchestrator and completion owner. Read the
 installed `.agents/trip-explorer/config.json`, the repository's configured
 guidance, and only task-relevant documents. A missing or stale required path or
 verification matrix is a project-adaptation gap; do not invent a substitute.
+Read `testing.coverage` before planning every task. If it is not exactly
+`minimal`, `moderate`, or `extensive`, stop and ask the user to select one.
 
 When cmux is active, run roles through the provider-aware
 `.agents/trip-explorer/bin/cmux_observer.py launch`; do not also spawn hidden
@@ -217,7 +219,8 @@ infrastructure boundary.
 1. Conduct manager/user discovery and use Explorer for factual paths,
    contracts, consumers, tests, contradictions, uncertainties, and decisions.
 2. Interpret evidence and draft the file-level plan yourself with scope,
-   architecture, edge cases, docs, verification, and exclusions.
+   architecture, edge cases, docs, verification, the installed test-coverage
+   level and resulting test matrix, and exclusions.
    Apply the complexity expansion decision gate below to every proposed
    mechanism before plan review. If it triggers, obtain the user's decision
    before selecting that mechanism in the plan.
@@ -261,9 +264,9 @@ subsystem, module, dependency, integration harness, test framework, duplicated
 bootstrap, or other support system. Apply this gate while planning and again
 before implementation or review-driven repair. Treat support or test
 infrastructure with a maintenance surface materially larger than the behavior
-it protects as the same kind of expansion. The single justified causal test
-using existing seams does not trigger this complexity gate, though the separate
-test-expansion gate below still applies.
+it protects as the same kind of expansion. Profile-appropriate causal tests
+using existing seams do not trigger this complexity gate, though the separate
+test-expansion rules below still apply.
 
 Before editing an expansion, stop the affected writer or repair and present the
 user with:
@@ -285,27 +288,58 @@ repair prompt to return `scope-expansion-request` with this comparison before
 editing the expansion. Continue only non-overlapping approved work that cannot
 prejudice the decision. When classification is uncertain, pause and ask.
 
-New automated tests default to zero for each requested behavior, accepted
-finding, or review repair, and every outcome names the shortest exact manual
-validation path. A feature or bug fix does not automatically require a
-regression test. Add at most one cheap causal test only when it protects a
-meaningful deterministic app-owned risk, existing coverage, source tracing,
-compilation, and manual validation are insufficient, and it reuses existing
-test seams without new support machinery.
+## Installed test coverage policy
 
-Pause before writing a second new test for one bounded outcome; more than three
-new tests across a program-sized task; roughly 100 lines of test/support code
-for one outcome; a production seam primarily for tests; a new fake/helper
-framework, scheduler model, integration/server/device harness, or duplicated
-bootstrap; exhaustive suspension, callback, scheduler, or syntax permutations;
-or aggregate test growth materially larger than the production change.
+Honor `testing.coverage` for every task and accepted review repair:
 
-The pause reports the distinct guarantee of each additional case, why manual
-validation and existing evidence are insufficient, projected tests and
-approximate lines, new seams or fixtures, runtime, maintenance, and the manager
-recommendation. Wait for the maintainer's decision. These thresholds trigger a
-conversation rather than an automatic rejection or a coverage quota. Reviewer
-severity or the word "mandatory" never bypasses this gate.
+- `minimal`: New automated tests default to zero. Name the shortest exact
+  manual validation path and add at most one cheap causal test only for a
+  meaningful deterministic app-owned risk that existing evidence does not
+  protect and that reuses existing seams.
+- `moderate`: add focused causal tests for each meaningful deterministic
+  changed behavior or accepted defect when an existing test seam can exercise
+  it. Cover the primary success path plus the most relevant failure or boundary;
+  document why any meaningful behavior remains manual-only.
+- `extensive`: plan comprehensive automated coverage for relevant success,
+  failure, boundary, regression, and interaction paths across affected
+  app-owned layers and platforms wherever deterministic existing seams permit.
+  Explicitly identify any remaining manual, device, or external-system boundary.
+
+The selected profile governs the plan matrix, every writer and repair prompt,
+manager integration, independent code review, verification receipts, and final
+conformance. It is an expectation level, not a line/branch percentage promise
+or a mechanical test-count quota. Every test must protect a distinct causal
+guarantee and fail when the guarded production path is bypassed.
+
+Under `minimal`, pause before a second new test for one bounded outcome, more than
+three across a program-sized task, or roughly 100 test/support lines for one
+outcome. Under every profile, pause before adding a test-only production seam,
+new fake/helper framework, scheduler model, dependency, integration/server/
+device harness, duplicated bootstrap, exhaustive low-value permutations, or
+test growth materially disproportionate to the selected profile and risk.
+Report the unmet coverage expectation, smallest adequate approach, projected
+footprint/runtime/maintenance, and recommendation. The coverage selection never
+authorizes a device run or permanent support system; obtain separate approval
+or report the accepted gap. Reviewer severity never bypasses this gate.
+
+## Essential code readability contract
+
+Names and structure explain the normal path. Comments and KDoc are brief and
+reserved for a non-obvious contract, invariant, rationale, lifecycle or
+concurrency constraint, security boundary, or platform limitation. They never
+narrate code, restate the next line, compensate for unclear naming, or preserve
+superseded behavior. Judge comments by meaning rather than count; do not add a
+comment quota or remove a necessary boundary explanation merely to reduce
+volume. Project guidance may strengthen this contract but must not relax it.
+
+Include this contract in every implementation and accepted-finding repair prompt.
+During integration, inspect every changed comment and KDoc together
+with the code it describes; remove narration and stale explanation, tighten
+wording, and improve names or structure where those can carry the meaning.
+Require the independent code reviewer to report narrative, stale, or
+unjustified comments as concrete maintainability findings. Final manager
+conformance must confirm that every retained changed comment belongs to one of
+the allowed categories before verified completion.
 
 ## Authorized implementation and review
 
@@ -315,8 +349,9 @@ severity or the word "mandatory" never bypasses this gate.
 2. Reconcile it yourself, then launch the single retained Terra writer for
    bounded work or one retained Terra writer per proven disjoint lane. Give
    every writer exact owned and protected paths, shared-seam state,
-   dependencies, the zero-by-default automated-test decision, shortest manual
-   validation path, any justified test count/support size, and integration order.
+   dependencies, the essential code readability contract, selected test
+   coverage profile and planned test matrix, manual boundaries, any approved
+   test support, and integration order.
    Writers preserve concurrent
    changes, never edit another lane or shared integration/docs surface, and
    return `scope-expansion-request` instead of redesigning the approved plan.
@@ -331,13 +366,17 @@ severity or the word "mandatory" never bypasses this gate.
    input to it; otherwise pause writers for the check.
 4. After all relevant writers yield, the manager integrates once, inspects
    effective behavior and the complete candidate diff, applies documentation
-   policy, and runs diff hygiene plus focused checks through the build owner.
+   policy and the essential code readability contract, and runs diff hygiene
+   plus focused checks through the build owner.
    Consolidate routine failures. A material scope, product, or architecture
    change pauses edits and returns through plan review and authorization.
 5. Start one independent integrated code review with `code_round=0`. Require
    exactly one terminal `APPROVED`, `REQUEST_CHANGES`, or `NEEDS_REWORK`.
-   The manager decides whether each finding is a current defect separately from
-   whether its proposed remedy is proportionate. Consolidate accepted findings
+   The reviewer applies the essential code readability contract to every
+   changed comment and KDoc and checks the selected test coverage profile
+   against every acceptance row. The manager decides whether each finding is a
+   current defect separately from whether its proposed remedy is proportionate.
+   Consolidate accepted findings
    into one repair batch, parallelizing only still-disjoint ownership, then run
    focused invalidated checks through the build owner and give the same reviewer
    one retained recheck. If that recheck does not approve, stop for a maintainer
@@ -357,12 +396,10 @@ configuration. Reuse evidence only while relevant files, contracts, build
 inputs, and configuration are unchanged; record every invalidation. Never
 repeat a broad matrix solely because a review round is new.
 
-When the one optional focused test is justified, accept it as causal evidence
-only when it would fail if the guarded behavior were bypassed. For a permission
-or early-return path, one case may assert both the outward result and zero
-downstream effects using an existing counter, spy, or fail-fast fake. Do not
-automatically add an enabled control, boundary permutation, or second case;
-that crosses the test-expansion gate. Do not count a mock that independently
+Accept an automated test as causal evidence only when it would fail if the
+guarded behavior were bypassed. For a permission or early-return path, one case
+may assert both the outward result and zero downstream effects using an existing
+counter, spy, or fail-fast fake. Do not count a mock that independently
 returns the expected denial, a compile-only check, or an assertion disconnected
 from the production path. This rule does not authorize a new integration
 harness, server fixture, simulator, emulator, or device run.
@@ -388,10 +425,12 @@ verified completion.
 
 Then the manager checks every conformance dimension before Explorer
 traceability/final verification: exact module/source-set/platform placement,
-visibility, named docs/contracts, owned/protected paths, prohibited dependencies
-or abstractions, preservation constraints, one documentation owner/no-doc
-disposition, and presence/location/boundary coverage for every named test. All
-must pass. Candidate defects use ordinary repair only while budget remains;
+visibility, named docs/contracts, the essential code readability contract,
+the selected test coverage profile, owned/protected paths, prohibited
+dependencies or abstractions, preservation
+constraints, one documentation owner/no-doc disposition, and
+presence/location/boundary coverage for every named test. All must pass.
+Candidate defects use ordinary repair only while budget remains;
 material plan divergence returns to plan authority. At `code_round==5`, an
 unresolved manager divergence is incomplete and cannot borrow final repair.
 

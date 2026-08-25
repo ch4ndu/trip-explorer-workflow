@@ -91,15 +91,29 @@ def main() -> int:
             "ownership/dependency map",
             "one build owner",
             "New automated tests default to zero",
+            "Installed test coverage policy",
+            "Honor `testing.coverage` for every task",
+            "`moderate`: add focused causal tests",
+            "`extensive`: plan comprehensive automated coverage",
+            "selected test coverage profile",
             "second new test",
             "one initial review",
             "one retained focused recheck",
             "scoped hashes",
             "post-review final matrix",
+            "Essential code readability contract",
+            "Comments and KDoc are brief",
+            "Judge comments by meaning rather than count",
+            "every implementation and accepted-finding repair prompt",
+            "every changed comment and KDoc",
         )
         for value in required_terms:
             if value not in template:
                 problems.append(f"generic workflow missing contract: {value}")
+        installer = (root / "scripts/install.py").read_text()
+        for value in ("--test-coverage", '"minimal", "moderate", "extensive"', '"testing": {"coverage"'):
+            if value not in installer:
+                problems.append(f"installer missing test coverage contract: {value}")
         forbidden_contracts = (
             "one retained bounded implementer",
             "One retained bounded writer",

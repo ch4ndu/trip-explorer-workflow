@@ -13,7 +13,9 @@ and copy `trip-explorer-install` into `${CODEX_HOME:-$HOME/.codex}/skills/`.
 The installer can also be run directly from a checkout:
 
 ```bash
-python3 trip-explorer-install/scripts/install.py --project /absolute/project
+python3 trip-explorer-install/scripts/install.py \
+  --project /absolute/project \
+  --test-coverage minimal
 ```
 
 Optional adaptation arguments identify project guidance and verification:
@@ -24,6 +26,7 @@ python3 trip-explorer-install/scripts/install.py \
   --guidance AGENTS.md \
   --focused-check "npm test" \
   --broad-check "npm run verify" \
+  --test-coverage moderate \
   --final-reviewer opus-max \
   --cmux auto
 ```
@@ -32,6 +35,15 @@ python3 trip-explorer-install/scripts/install.py \
 for ordinary plan/code review and use one direct, read-only Claude Opus/max
 red-team pass on the frozen final candidate. The implementer/fixer is always
 Terra/xhigh.
+
+Every fresh installation requires the user to select `--test-coverage minimal`,
+`moderate`, or `extensive`. The selection is stored in project configuration
+and governs planning, writer and repair prompts, review, verification, and final
+conformance for every task. `minimal` preserves the zero-by-default policy shown
+below. `moderate` expects focused causal coverage of meaningful changed
+behavior. `extensive` expects comprehensive relevant success, failure, boundary,
+regression, and interaction coverage wherever existing deterministic seams
+permit. No level silently authorizes new test infrastructure or device runs.
 
 The project receives the workflow under `.agents/skills/` and a versioned
 manifest/base under `.agents/trip-explorer/`. Existing installations are never
@@ -68,15 +80,23 @@ with observable downstream controls rather than matching return values alone.
 Writers must publish a warning and pause before material scope expansion so the
 user can intervene through the normal Codex conversation.
 
+Code readability is an installed essential contract, not a project-specific
+option. Names and structure explain the normal path. Comments and KDoc stay
+brief and are reserved for non-obvious contracts, invariants, rationale,
+lifecycle or concurrency constraints, security boundaries, and platform
+limitations; they never narrate the next line. Writer, manager-integration,
+code-review, and final-conformance gates all enforce this rule by meaning rather
+than by a comment quota.
+
 ## Proportional execution for every task
 
 Every task gets a concise ownership/dependency map. Tightly coupled work uses
 one retained writer; independent exact-file lanes may run concurrently after
 shared seams are frozen. One manager-owned build slot serializes commands that
-share build state. New automated tests default to zero; most feature behavior
-uses a concise manual validation path. At most one cheap causal case may be
-added for a clearly justified deterministic risk, while a second case or any
-new test machinery pauses for approval. The manager integrates once, runs one
+share build state. The installed test-coverage profile determines whether a
+task uses minimal, moderate, or extensive automated coverage; all profiles keep
+tests causal and make manual boundaries explicit. New support machinery remains
+a separate approval decision. The manager integrates once, runs one
 independent review and one retained recheck, then runs one applicable
 post-review final matrix. These rules apply to bounded, broad, sliced, and
 consolidated work—not only audit remediation.

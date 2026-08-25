@@ -16,16 +16,18 @@ language.
   ownership after shared seams are frozen, with one manager integration owner.
 - Name one serialized build owner per checkout; other writers do not run
   competing write-producing build, test, formatter, generator, or cleanup work.
-- Default to zero new automated tests and give the shortest exact manual
-  validation path. Add at most one cheap causal test only for a clearly
-  justified deterministic risk that existing coverage, source tracing,
-  compilation, and manual validation do not adequately protect. Pause for
-  maintainer approval before a second case for one bounded outcome, more than
-  three cases across a program-sized task, roughly 100 test/support lines for
-  one outcome, a test-only production seam, new fake/helper framework,
-  permanent harness, exhaustive permutations, or materially disproportionate
-  test growth. Do not run a device, emulator, simulator, or live runtime path
-  unless the current request explicitly authorizes it.
+- Require one installed `testing.coverage` selection and honor it for every task:
+  `minimal` defaults to zero new tests and allows at most one justified cheap
+  causal test; `moderate` expects focused causal coverage of each meaningful
+  deterministic changed behavior or accepted defect using existing seams; and
+  `extensive` expects comprehensive relevant success, failure, boundary,
+  regression, and interaction coverage wherever deterministic existing seams
+  permit. Carry the selection through planning, writer/repair prompts, review,
+  verification, and final conformance. It is not a percentage or count quota.
+  Every profile pauses before a test-only production seam, new fake/helper
+  framework, dependency, permanent harness, exhaustive low-value permutations,
+  or materially disproportionate test growth. Do not run a device, emulator,
+  simulator, or live runtime path unless explicitly authorized.
 - Run one initial code review, one consolidated repair, and one retained
   recheck automatically. Any third call requires explicit maintainer authority
   and remains inside the five-call absolute cap.
@@ -53,6 +55,14 @@ language.
   focused behavior tests.
 - Do not infer commit, push, merge, tag, version, publish, release, device, or
   destructive authorization from implementation authorization.
+- Treat concise comment/KDoc discipline as an essential installed invariant.
+  Names and structure explain the normal path. Comments are brief and reserved
+  for non-obvious contracts, invariants, rationale, lifecycle or concurrency
+  constraints, security boundaries, and platform limitations; they never
+  narrate code or restate the next line. Enforce this in writer prompts,
+  manager integration, independent code review, and final conformance. A target
+  project may strengthen the rule but must not remove it or replace semantic
+  review with a comment quota.
 
 ## Project configuration
 
@@ -66,6 +76,8 @@ language.
 - `documentation.no_change_text`
 - `observability.cmux`: `auto`, `on`, or `off`; `TRIP_CMUX` may override it
 - `review.final_reviewer`: `sol-xhigh` or `opus-max`
+- `testing.coverage`: `minimal`, `moderate`, or `extensive`; required and
+  binding for every task
 
 Commands are declarative evidence for the manager, not an automatic pipeline.
 Select only checks applicable to the candidate and record freshness and
