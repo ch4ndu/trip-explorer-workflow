@@ -4,9 +4,9 @@ The generic package owns workflow roles, approval boundaries, proportional
 ownership/dependency mapping, review accounting, scoped snapshot safety,
 verification pacing, final-repair semantics, reconciled task timing, and
 optional cmux projection.
-A project installation owns repository-specific guidance,
-documentation ownership, build/test commands, platform gates, and final report
-language.
+A project installation owns repository-specific guidance, delegated-role
+profiles/adapters, preflight evidence, documentation ownership, build/test
+commands, platform gates, and final report language.
 
 ## Required invariants
 
@@ -41,8 +41,8 @@ language.
   never imposes a phase time budget.
 - Keep cmux optional and observational. Missing or failed cmux must never block
   the workflow, and cmux must never hold authoritative state. When active, use
-  one unfocused plain terminal pane per workflow role to show ordinary Codex
-  console output. Never replace it with summaries, inject Git status/diff
+  one unfocused plain terminal pane per CLI-backed workflow role to show
+  ordinary provider console output. Never replace it with summaries, inject Git status/diff
   commands, add pane-locking machinery, or open Markdown, diff, browser, or
   simulator previews.
 - Launch each role directly through the installed cmux role runner. Never route
@@ -50,19 +50,23 @@ language.
   every role prompt to prohibit nested delegation or agent launches.
 - Reuse an idle role pane only through the observer's launch action. Never send
   prompt or control prose directly to a pane because its shell will execute the
-  text after the prior Codex process exits.
+  text after the prior agent process exits.
 - Keep active user updates within 60 seconds and require causal controls for
   focused behavior tests.
 - Do not infer commit, push, merge, tag, version, publish, release, device, or
   destructive authorization from implementation authorization.
 - Treat concise comment/KDoc discipline as an essential installed invariant.
-  Names and structure explain the normal path. Comments are brief and reserved
-  for non-obvious contracts, invariants, rationale, lifecycle or concurrency
-  constraints, security boundaries, and platform limitations; they never
-  narrate code or restate the next line. Enforce this in writer prompts,
-  manager integration, independent code review, and final conformance. A target
-  project may strengthen the rule but must not remove it or replace semantic
-  review with a comment quota.
+  Prefer fewer comments: names and structure explain the normal path, and
+  ordinary control flow, assignments, delegation, or already-clear behavior
+  receives no explanatory comment or automatic KDoc. Improve naming or
+  structure first when that can carry the meaning without adding unjustified
+  abstraction. Brief comments remain for non-obvious contracts, invariants,
+  rationale, lifecycle or concurrency constraints, security boundaries,
+  external-system behavior, and platform limitations; they never narrate code
+  or restate the next line. Enforce this in writer handoff, manager integration,
+  independent code review, and final conformance. A target project may
+  strengthen the rule but must not remove it or replace semantic review with a
+  comment quota.
 
 ## Project configuration
 
@@ -75,7 +79,10 @@ language.
 - `verification.cleanup`: cleanup commands after verification
 - `documentation.no_change_text`
 - `observability.cmux`: `auto`, `on`, or `off`; `TRIP_CMUX` may override it
-- `review.final_reviewer`: `sol-xhigh` or `opus-max`
+- `roles`: exact mappings for Explorer, Plan reviewer, Implementer, Code
+  reviewer, and Final verifier
+- `profiles`: user-selected adapter, provider, model, effort, authority, and
+  session contracts referenced by roles
 - `testing.coverage`: `minimal`, `moderate`, or `extensive`; required and
   binding for every task
 
@@ -83,17 +90,17 @@ Commands are declarative evidence for the manager, not an automatic pipeline.
 Select only checks applicable to the candidate and record freshness and
 invalidation.
 
-`sol-xhigh` uses the standard fresh Sol/xhigh final verifier. `opus-max` keeps
-Sol/xhigh for ordinary review and reserves one direct, read-only Claude
-Opus/max pass for the frozen final candidate. It is a final red-team selector,
-not a replacement for ordinary review or manager adjudication. Every writer is
-Terra/xhigh.
+`.agents/trip-explorer/adapters.json` defines built-in CLI, native-agent, and
+structured custom-CLI adapters without credentials. `preflight.json` records a
+successful live invocation and capability receipt for every referenced profile.
+The active host agent remains manager. Never substitute another adapter,
+provider, model, effort, authority, or session mode.
 
 `auto` uses cmux when its CLI and socket are reachable. `on` requests the same
 best-effort integration explicitly. Both fall back to direct collaboration on
 any cmux failure; `off` skips probing. The installed `cmux_observer.py` attaches
 to hook-disabled current workspaces and opens passive role terminals backed by
-`cmux_role_runner.py`. The provider-aware runner invokes pinned Codex roles or
-the configured direct Opus final verifier, writes only the final response and
-completion receipt for manager orchestration, and does not auto-approve
-commands.
+`cmux_role_runner.py`. The provider-aware runner invokes the selected CLI
+adapter, writes only the final response and completion receipt for manager
+orchestration, and does not auto-approve commands. Native-agent profiles remain
+owned by the active host manager rather than the CLI runner.

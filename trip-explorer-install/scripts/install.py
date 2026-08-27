@@ -6,14 +6,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+from role_config import validate_role_configuration
 
 
 VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -103,10 +105,11 @@ def relative_paths(project: Path, values: list[str]) -> list[str]:
 
 
 def copy_package(template: Path, destination: Path, scripts: Path) -> None:
-    shutil.copytree(template / "trip-explorer-workflow", destination / "skills" / "trip-explorer-workflow")
+    for skill in ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow"):
+        shutil.copytree(template / skill, destination / "skills" / skill)
     bin_dir = destination / "bin"
     bin_dir.mkdir(parents=True)
-    for name in ("cmux_observer.py", "cmux_role_runner.py", "validate_installed.py"):
+    for name in ("cmux_observer.py", "cmux_role_runner.py", "role_config.py", "validate_installed.py"):
         shutil.copy2(scripts / name, bin_dir / name)
 
 
@@ -141,51 +144,67 @@ def stage_upgrade(package: Path, project: Path, version: str, requested_coverage
     return target
 
 
+def load_json_file(path: Optional[Path], label: str) -> dict[str, object]:
+    if path is None:
+        raise RuntimeError(f"fresh install requires --{label}-file from the completed agent-native preflight")
+    value = json.loads(path.resolve(strict=True).read_text())
+    if not isinstance(value, dict):
+        raise RuntimeError(f"{label} file must contain a JSON object")
+    return value
+
+
 def fresh_install(package: Path, project: Path, args: argparse.Namespace, version: str) -> Path:
     skills_target = safe_destination(project, ".agents/skills/trip-explorer-workflow")
+    init_target = safe_destination(project, ".agents/skills/trip-explorer-init")
+    upgrade_target = safe_destination(project, ".agents/skills/trip-explorer-upgrade")
     state_target = safe_destination(project, ".agents/trip-explorer")
-    if skills_target.exists() or state_target.exists():
+    if skills_target.exists() or init_target.exists() or upgrade_target.exists() or state_target.exists():
         raise RuntimeError("installation target appeared; refusing to overwrite")
+    config = load_json_file(args.config_file, "config")
+    adapters = load_json_file(args.adapters_file, "adapters")
+    preflight = load_json_file(args.preflight_file, "preflight")
+    config["guidance"] = relative_paths(project, list(config.get("guidance", [])))
+    role_problems = validate_role_configuration(config, adapters, preflight)
+    if role_problems:
+        raise RuntimeError("invalid role preflight: " + "; ".join(role_problems))
+    ensure_local_ignore(project)
     project.joinpath(".agents", "skills").mkdir(parents=True, exist_ok=True)
-    created_skill = False
     created_state = False
     with tempfile.TemporaryDirectory(prefix="trip-explorer-install-", dir=project / ".agents") as temp:
         staged = Path(temp)
         copy_package(package / "assets" / "templates", staged, package / "scripts")
-        config = {
-            "documentation": {"no_change_text": args.no_docs_text},
-            "guidance": relative_paths(project, args.guidance),
-            "observability": {"cmux": args.cmux},
-            "project_name": args.project_name or project.name,
-            "review": {"final_reviewer": args.final_reviewer},
-            "testing": {"coverage": args.test_coverage},
-            "verification": {
-                "broad": args.broad_check,
-                "cleanup": args.cleanup_check,
-                "focused": args.focused_check,
-            },
-        }
         (staged / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
+        (staged / "adapters.json").write_text(json.dumps(adapters, indent=2, sort_keys=True) + "\n")
+        (staged / "preflight.json").write_text(json.dumps(preflight, indent=2, sort_keys=True) + "\n")
         base = staged / "base" / version
-        shutil.copytree(staged / "skills" / "trip-explorer-workflow", base / "trip-explorer-workflow")
+        shutil.copytree(staged / "skills", base / "skills")
+        shutil.copytree(staged / "bin", base / "bin")
         manifest = {
             "base": hash_tree(base),
             "bin": hash_tree(staged / "bin"),
+            "adapters_sha256": hashlib.sha256((staged / "adapters.json").read_bytes()).hexdigest(),
             "config_sha256": hashlib.sha256((staged / "config.json").read_bytes()).hexdigest(),
             "installed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+            "preflight_sha256": hashlib.sha256((staged / "preflight.json").read_bytes()).hexdigest(),
             "version": version,
         }
         (staged / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+        moved_skills: list[Path] = []
         try:
             state_target.mkdir()
             created_state = True
-            for name in ("base", "bin", "config.json", "manifest.json"):
+            for name in ("base", "bin", "adapters.json", "config.json", "manifest.json", "preflight.json"):
                 shutil.move(str(staged / name), state_target / name)
-            shutil.move(str(staged / "skills" / "trip-explorer-workflow"), skills_target)
-            created_skill = True
+            for name, target in (
+                ("trip-explorer-workflow", skills_target),
+                ("trip-explorer-init", init_target),
+                ("trip-explorer-upgrade", upgrade_target),
+            ):
+                shutil.move(str(staged / "skills" / name), target)
+                moved_skills.append(target)
         except Exception:
-            if created_skill:
-                shutil.rmtree(skills_target, ignore_errors=True)
+            for target in moved_skills:
+                shutil.rmtree(target, ignore_errors=True)
             if created_state:
                 shutil.rmtree(state_target, ignore_errors=True)
             raise
@@ -195,36 +214,25 @@ def fresh_install(package: Path, project: Path, args: argparse.Namespace, versio
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", required=True, type=Path)
-    parser.add_argument("--project-name")
-    parser.add_argument("--guidance", action="append", default=[])
-    parser.add_argument("--focused-check", action="append", default=[])
-    parser.add_argument("--broad-check", action="append", default=[])
-    parser.add_argument("--cleanup-check", action="append", default=[])
-    parser.add_argument(
-        "--test-coverage", choices=TEST_COVERAGE_LEVELS,
-        help="required for fresh installs: minimal, moderate, or extensive automated-test coverage",
-    )
-    parser.add_argument("--cmux", choices=("auto", "on", "off"), default="auto")
-    parser.add_argument("--final-reviewer", choices=("sol-xhigh", "opus-max"), default="sol-xhigh")
-    parser.add_argument("--no-docs-text", default="No docs updated; behavior/rules unchanged.")
+    parser.add_argument("--config-file", type=Path)
+    parser.add_argument("--adapters-file", type=Path)
+    parser.add_argument("--preflight-file", type=Path)
     args = parser.parse_args()
     package = Path(__file__).resolve().parent.parent
     version = package.joinpath("VERSION").read_text().strip()
     version_tuple(version)
     project = repository(args.project)
     state = project / ".agents" / "trip-explorer" / "manifest.json"
-    skill_exists = (project / ".agents" / "skills" / "trip-explorer-workflow").exists()
-    if not state.exists() and not skill_exists and args.test_coverage is None:
-        print(
-            "error: fresh install requires --test-coverage with one of: minimal, moderate, extensive",
-            file=os.sys.stderr,
-        )
-        return 1
-    ensure_local_ignore(project)
+    skill_paths = [
+        project / ".agents" / "skills" / name
+        for name in ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow")
+    ]
+    installed_skills = [path.exists() for path in skill_paths]
     try:
-        if state.exists() != skill_exists:
-            raise RuntimeError("partial installation detected; reconcile the skill and manifest before retrying")
+        if state.exists() != all(installed_skills) or any(installed_skills) != all(installed_skills):
+            raise RuntimeError("partial installation detected; reconcile all three skills and manifest before retrying")
         if state.exists():
+            ensure_local_ignore(project)
             current = str(json.loads(state.read_text())["version"])
             current_key = version_tuple(current)
             target_key = version_tuple(version)
@@ -233,13 +241,13 @@ def main() -> int:
                 return 0
             if target_key < current_key:
                 raise RuntimeError(f"refusing package downgrade from {current} to {version}")
-            staging = stage_upgrade(package, project, version, args.test_coverage)
+            staging = stage_upgrade(package, project, version, None)
             print(json.dumps({"result": "upgrade-staged", "staging": str(staging), "version": version}, sort_keys=True))
         else:
             manifest = fresh_install(package, project, args, version)
             print(json.dumps({"manifest": str(manifest), "result": "installed", "version": version}, sort_keys=True))
     except (OSError, RuntimeError, ValueError) as error:
-        print(f"error: {error}", file=os.sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
 

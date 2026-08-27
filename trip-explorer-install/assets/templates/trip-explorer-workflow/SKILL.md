@@ -7,16 +7,25 @@ description: Run an opt-in Explorer-assisted engineering workflow with repositor
 
 Run one continuous planning-to-verified-implementation workflow. Keep the
 manager as the only user-facing orchestrator and completion owner. Read the
-installed `.agents/trip-explorer/config.json`, the repository's configured
-guidance, and only task-relevant documents. A missing or stale required path or
+installed `.agents/trip-explorer/config.json`, `adapters.json`,
+`preflight.json`, the repository's configured guidance, and only task-relevant
+documents. A missing or stale required path or
 verification matrix is a project-adaptation gap; do not invent a substitute.
 Read `testing.coverage` before planning every task. If it is not exactly
 `minimal`, `moderate`, or `extensive`, stop and ask the user to select one.
 
-When cmux is active, run roles through the provider-aware
+Resolve every delegated role through `roles.<role>.profile`, then its profile
+and adapter. The active host agent remains manager; never launch or substitute
+another manager. Require the configured adapter, provider, model, effort,
+authority, and session mode to match successful installed preflight evidence.
+Recheck adapter availability at task start. A changed profile requires a new
+live preflight. Never store or expose credentials.
+
+When cmux is active and the selected profile uses a CLI adapter, run roles through the provider-aware
 `.agents/trip-explorer/bin/cmux_observer.py launch`; do not also spawn hidden
-duplicates. Without cmux, use direct collaboration for Codex roles and invoke
-the installed runner directly for an `opus-max` final verifier. Never launch a workflow role through `TRIP-*`,
+duplicates. Invoke native-agent profiles through the host's configured native
+agent mechanism. Without cmux, invoke CLI profiles through the installed runner.
+Never launch a workflow role through `TRIP-*`,
 `codex-*`, or another orchestration skill/script:
 that hides the role's normal console and can recursively create another worker.
 Every role prompt must say
@@ -41,34 +50,25 @@ delegating or launching another Codex/agent process.
    once at integration and final review. Never repeatedly hash the whole tree
    merely because control passes between roles.
 
-## Exact roles
+## Configured roles
 
-Fail closed rather than substituting an unavailable model, effort, or type.
+Fail closed rather than substituting an unavailable adapter, provider, model,
+effort, authority, or session mode.
 
-| Role | Type | Model / effort | Authority |
+| Role | Required authority | Required session | Purpose |
 | --- | --- | --- | --- |
-| Explorer | `explorer` | `gpt-5.6-sol` / `high` | Persistent read-only evidence thread. |
-| Plan reviewer | `default` | `gpt-5.6-sol` / `xhigh` | Retained independent reviewer; five calls maximum. |
-| Implementer/fixer | `worker` | `gpt-5.6-terra` / `xhigh` | One retained writer per independent exact-ownership lane; use one lane by default; never integration or completion owner. |
-| Code reviewer | `default` | `gpt-5.6-sol` / `xhigh` | Retained independent reviewer; five ordinary calls. |
-| Final verifier | configured | `sol-xhigh` or `opus-max` | Fresh read-only verifier of the frozen final candidate. |
+| Explorer | `read-only` | `retained` | Persistent repository evidence thread. |
+| Plan reviewer | `read-only` | `retained` | Independent reviewer; five calls maximum. |
+| Implementer/fixer | `workspace-write` | `retained` | One writer per independent exact-ownership lane; never integration or completion owner. |
+| Code reviewer | `read-only` | `retained` | Independent reviewer; five ordinary calls. |
+| Final verifier | `read-only` | `fresh` | Fresh verifier of the frozen final candidate. |
 
-Read `review.final_reviewer` from the installed config. `sol-xhigh` uses a
-fresh collaboration `default` role pinned to `gpt-5.6-sol` / `xhigh`.
-`opus-max` keeps ordinary review on Sol/xhigh, then invokes the installed role
-runner directly for a Claude Opus/max red-team pass. Its prompt and command
-must disable workflow mode, skills, agents/subagents, delegation, edits,
-builds, tests, generators, and Git/config mutations. Never spawn Opus through
-collaboration or substitute another provider, model, or effort. A missing
-configured provider is a blocking final-gate failure.
-
-For collaboration fallback, launch all with `fork_turns: "none"`. In cmux, the
-installed role runner enforces the same model, effort, and sandbox pins. Before
-every collaboration-fallback role call, enumerate
-standalone custom-agent definitions in personal and repository configuration.
-Resolve identity from declared names. Stop on malformed, duplicate, or
-shadowing definitions for `default`, `worker`, or `explorer`; record sanitized
-configuration fingerprints, never instructions or secrets.
+Use the exact user-selected profile for each role. The same provider/model may
+serve several roles only through distinct logical sessions. A final verifier
+never resumes another role. Read-only prompts prohibit edits, write-producing
+commands, builds, tests, generators, Git/config mutation, workflow invocation,
+and delegation; the adapter must enforce read-only authority rather than rely
+on prose alone. Missing or mismatched capability is a blocking gate.
 
 Make Explorer, reviewers, and final verifiers explicitly read-only. Prohibit
 file/Git/config changes, write-producing commands, builds, tests, formatters,
@@ -76,7 +76,7 @@ generators, and delegated writes. Never inspect while a writer is active.
 
 ## Identity and accounting
 
-The collaboration delivery mechanics apply only to the non-cmux fallback. In
+Native-agent delivery mechanics apply only to configured native profiles. In
 cmux, preserve the same logical roles, generations, counters, findings, and
 full handoffs. A terminal invocation is delivered when its process starts; its
 completion receipt and final response determine success or ambiguity. Reuse a
@@ -101,7 +101,7 @@ to the five-call absolute safety cap.
 
 Initialize `final_repair_round=0` with `code_round`. After ordinary review
 convergence, a final-verifier change request may consume exactly one dedicated
-consolidated Terra repair and retained-reviewer recheck, including when
+consolidated configured-implementer repair and retained-reviewer recheck, including when
 `code_round==5`. It never changes the ordinary counter and cannot repair
 ordinary-review nonconvergence.
 
@@ -324,18 +324,25 @@ or report the accepted gap. Reviewer severity never bypasses this gate.
 
 ## Essential code readability contract
 
-Names and structure explain the normal path. Comments and KDoc are brief and
-reserved for a non-obvious contract, invariant, rationale, lifecycle or
-concurrency constraint, security boundary, or platform limitation. They never
-narrate code, restate the next line, compensate for unclear naming, or preserve
-superseded behavior. Judge comments by meaning rather than count; do not add a
-comment quota or remove a necessary boundary explanation merely to reduce
-volume. Project guidance may strengthen this contract but must not relax it.
+Prefer fewer comments. Names and structure explain the normal path;
+ordinary control flow, assignments, delegation, and behavior already clear from the code
+receive no explanatory comment or KDoc. Before adding one, improve naming or
+structure when that can carry the meaning without creating unjustified
+abstraction. Do not add KDoc merely because a declaration is public.
+
+Retained comments and KDoc are brief and reserved for a non-obvious contract,
+invariant, rationale, lifecycle or concurrency constraint, security boundary,
+external-system behavior, or platform limitation. They never narrate code,
+restate the next line, compensate for unclear naming, or preserve superseded
+behavior. Judge comments by meaning rather than count; do not add a comment
+quota or remove a necessary boundary explanation merely to reduce volume.
+Project guidance may strengthen this contract but must not relax it.
 
 Include this contract in every implementation and accepted-finding repair prompt.
-During integration, inspect every changed comment and KDoc together
-with the code it describes; remove narration and stale explanation, tighten
-wording, and improve names or structure where those can carry the meaning.
+Before handoff and during integration, inspect every added or changed comment and KDoc
+together with the code it describes; remove ordinary-path
+narration, redundancy, and stale explanation, tighten justified wording, and
+improve names or structure where those can carry the meaning.
 Require the independent code reviewer to report narrative, stale, or
 unjustified comments as concrete maintainability findings. Final manager
 conformance must confirm that every retained changed comment belongs to one of
@@ -346,8 +353,8 @@ the allowed categories before verified completion.
 1. Ask Explorer for an implementation capsule with outcome, classification,
    constraints, approved plan/snapshot, contracts, acceptance checks, docs,
    ignored artifacts, risks, and the ownership/dependency map.
-2. Reconcile it yourself, then launch the single retained Terra writer for
-   bounded work or one retained Terra writer per proven disjoint lane. Give
+2. Reconcile it yourself, then launch the single retained configured writer for
+   bounded work or one retained configured writer per proven disjoint lane. Give
    every writer exact owned and protected paths, shared-seam state,
    dependencies, the essential code readability contract, selected test
    coverage profile and planned test matrix, manual boundaries, any approved
@@ -443,11 +450,10 @@ acyclic direction, measured current scope, and material reduction.
 
 1. Request a no-verdict Explorer traceability packet.
 2. Launch the configured fresh exact final verifier with authoritative
-   paths/evidence only. For `sol-xhigh`, use the collaboration role above. For
-   `opus-max`, invoke `.agents/trip-explorer/bin/cmux_role_runner.py` directly
-   with role `final_verifier` even when cmux is inactive; the runner enforces
-   safe mode, no slash commands/workflows, Opus/max, and the read-only tool
-   contract. Give it the same frozen candidate and verdict schema; do not ask
+   paths/evidence only through its exact selected adapter. Require a fresh
+   session, installed preflight match, enforced read-only authority, no
+   workflows/delegation, and no silent model fallback. Give it the same frozen
+   candidate and verdict schema; do not ask
    it to implement, test, or orchestrate. Require exactly one `APPROVED`,
    `REQUEST_CHANGES`, or `NEEDS_REWORK`.
    `APPROVED` proceeds to the manager gate. A malformed result fails the gate.
@@ -463,7 +469,7 @@ acyclic direction, measured current scope, and material reduction.
    output, or delivery failure from that recheck ends incomplete.
    Refresh every conformance dimension invalidated by repair; remaining
    divergence ends incomplete. Only then launch one second verifier. Under
-   `opus-max`, make this a focused disposition pass over the prior findings,
+   an external provider, make this a focused disposition pass over the prior findings,
    accepted fixes, and current candidate rather than another open-ended full
    audit. Its `REQUEST_CHANGES`, `NEEDS_REWORK`, or malformed output ends
    incomplete; never grant a second cycle.
@@ -473,7 +479,7 @@ acyclic direction, measured current scope, and material reduction.
    request verification, builds, tests, manual/device evidence, docs, and risk.
 5. The manager alone declares completion. Stop at verified implementation by
    default. Require separate authority for Git integration or release.
-6. Report a Terra-xhigh quality assessment from observed ownership, review rounds,
+6. Report an implementer-quality assessment from observed ownership, review rounds,
    finding severity/repetition, repair regressions, manager corrections,
    documentation compliance, and retained-context behavior.
 

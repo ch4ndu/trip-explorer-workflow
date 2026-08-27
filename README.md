@@ -1,110 +1,740 @@
 # TRIP Explorer Workflow
 
-Private source package for an Explorer-assisted, manager-gated engineering
-workflow. It installs a generic project-local skill and preserves a versioned
-base so later releases can stage non-destructive upgrades.
+![Version](https://img.shields.io/badge/version-0.8.0-blue)
+![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
+![Python required](https://img.shields.io/badge/Python_required-no-success)
+![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
 
-Requires Git and Python 3.9 or newer.
+## What is TRIP Explorer?
 
-## Install
+TRIP Explorer is a structured, manager-gated engineering workflow for AI coding
+agents. It keeps one active host agent responsible for the user conversation,
+decisions, integration, and completion while configurable specialist agents
+explore the repository, challenge plans, implement bounded changes, review the
+code, and verify the final candidate.
 
-Install the private repository subdirectory with `$skill-installer`, or clone it
-and copy `trip-explorer-install` into `${CODEX_HOME:-$HOME/.codex}/skills/`.
-The installer can also be run directly from a checkout:
+The workflow is distributed using the [`SKILL.md`](https://agentskills.io/home)
+format. A skill is simply a folder of instructions that a compatible coding
+agent can discover and follow. You copy the skill folders into your project,
+then start setup from your normal agent chat. Normal installation and upgrading
+require Git and an installed coding agent with repository access—not Python.
 
-```bash
-python3 trip-explorer-install/scripts/install.py \
-  --project /absolute/project \
-  --test-coverage minimal
+This project is inspired by and adapted from
+[PiLastDigit/TRIP-workflow](https://github.com/PiLastDigit/TRIP-workflow). It
+retains TRIP's core idea—think before coding and put implementation through
+review and verification—but adds a configurable multi-agent harness, stronger
+manager gates, provider-neutral role selection, explicit preflight, and
+customization-aware upgrades.
+
+If this is your first installation, follow these sections in order:
+
+1. [Requirements](#requirements)
+2. [Step-by-step installation](#step-by-step-installation)
+3. [Verify the installation](#verify-the-installation)
+4. [Troubleshooting installation](#troubleshooting-installation), if needed
+5. [Run your first task](#run-your-first-task)
+
+Everything after that is reference material explaining the workflow, role
+harness, provider configuration, and upgrade process in more depth.
+
+## Why this variation?
+
+The original TRIP workflow is intentionally simple and uses `ARCHI.md` as its
+durable architecture memory. This variation keeps the workflow small while
+making a few different choices:
+
+- The repository's root `AGENTS.md` is the durable, agent-readable guidance
+  file. No `ARCHI.md`, `ARCHI-rules.md`, or workflow-owned documentation tree is
+  created.
+- The agent running the workflow remains the manager. Manager authority is
+  never delegated or selected during installation.
+- Explorer, planning, implementation, review, and final verification can use
+  different providers or models selected by the user.
+- Every selected profile must prove that it is actually invokable before any
+  installation state is written.
+- Existing project guidance and workflow customizations are preserved across
+  upgrades instead of being overwritten.
+
+The user-facing surface remains deliberately small:
+
+| Skill | Purpose |
+| --- | --- |
+| `$trip-explorer-init` | Inspect the repository, propose guidance, select and verify role agents, then initialize the workflow. |
+| `$trip-explorer-workflow` | Plan, obtain approval, implement, review, verify, and report through one manager-owned flow. |
+| `$trip-explorer-upgrade` | Compare, approve, and apply a newer package without overwriting project-owned state. |
+
+## Requirements
+
+Before installing, you need:
+
+- a project that is already a Git repository;
+- a local checkout or downloaded copy of this repository;
+- at least one coding agent that can read project files and follow `SKILL.md`
+  skills; and
+- any provider login or subscription needed by the models you want to assign.
+
+One agent and one model are enough to start. You do not need five separately
+installed agents, Claude plus Codex, cmux, or Python. You can assign the same
+working agent/model to every delegated role and introduce more model diversity
+later.
+
+## Step-by-step installation
+
+The easiest installation method is to open the target project in your coding
+agent, point it at this package, and ask it to perform the installer skill. The
+agent handles skill-directory discovery and copying; you remain responsible for
+the project-policy, model-selection, live-call, and installation approvals.
+
+The manual copy method remains available when the agent cannot read both
+repositories.
+
+### Recommended: ask your agent to import the workflow
+
+#### 1. Get this package
+
+Clone or download this repository and note its absolute path. The examples
+below assume it is at `/path/to/trip-explorer-workflow` and your target project
+is at `/path/to/your-project`; replace both with real paths.
+
+The installer entry point is:
+
+```text
+/path/to/trip-explorer-workflow/trip-explorer-install/SKILL.md
 ```
 
-Optional adaptation arguments identify project guidance and verification:
+#### 2. Open the target project and check access
 
-```bash
-python3 trip-explorer-install/scripts/install.py \
-  --project /absolute/project \
-  --guidance AGENTS.md \
-  --focused-check "npm test" \
-  --broad-check "npm run verify" \
-  --test-coverage moderate \
-  --final-reviewer opus-max \
-  --cmux auto
+Open `/path/to/your-project` as the active workspace in your coding agent. The
+agent needs:
+
+- read access to the TRIP Explorer checkout; and
+- write access to the target Git repository.
+
+If the agent is sandboxed, add the TRIP Explorer checkout as another readable
+workspace folder or approve read access when the agent requests it. Keeping the
+target project as the active workspace makes it less likely that installation
+files will be written into this source repository by mistake.
+
+#### 3. Give the agent the import request
+
+For an agent that reliably follows local skills, this short request is usually
+enough after replacing the source path:
+
+```text
+Install the TRIP Explorer workflow into the current Git repository from:
+
+/path/to/trip-explorer-workflow/trip-explorer-install
+
+Read that directory's SKILL.md completely and perform its Fresh installation
+process. Preserve existing files, keep this agent as manager, do not require
+Python, do not create ARCHI.md, and pause for every approval required by the
+installer and init skills.
 ```
 
-`--final-reviewer sol-xhigh` is the default. Select `opus-max` to retain Sol
-for ordinary plan/code review and use one direct, read-only Claude Opus/max
-red-team pass on the frozen final candidate. The implementer/fixer is always
-Terra/xhigh.
+If the agent tends to improvise instead of following local instructions, use
+this explicit request:
 
-Every fresh installation requires the user to select `--test-coverage minimal`,
-`moderate`, or `extensive`. The selection is stored in project configuration
-and governs planning, writer and repair prompts, review, verification, and final
-conformance for every task. `minimal` preserves the zero-by-default policy shown
-below. `moderate` expects focused causal coverage of meaningful changed
-behavior. `extensive` expects comprehensive relevant success, failure, boundary,
-regression, and interaction coverage wherever existing deterministic seams
-permit. No level silently authorizes new test infrastructure or device runs.
+```text
+Import the TRIP Explorer workflow into the current Git repository from:
 
-The project receives the workflow under `.agents/skills/` and a versioned
-manifest/base under `.agents/trip-explorer/`. Existing installations are never
-overwritten; a new version is staged under `.local/trip-explorer/upgrade/`.
+/path/to/trip-explorer-workflow/trip-explorer-install
 
-## Timing and engineering visibility
+Read the source SKILL.md completely and follow its Fresh installation process.
 
-The workflow reconciles the entire wall clock across exclusive manager phases
-and nested agent, implementation, review, verification, wait, retry, and
-recovery units in the existing ignored ledger. Terminal reports include timing
-coverage, unattributed time, the slowest units, duplicated or discarded work,
-and evidence-backed efficiency opportunities. Timers never impose deadlines.
+Treat the current Git repository as the target. Determine the project-local
+skill directory supported by this host and copy trip-explorer-init,
+trip-explorer-workflow, and trip-explorer-upgrade without overwriting existing
+skills or installation state. Then read the copied trip-explorer-init/SKILL.md
+completely and perform it.
 
-`--cmux auto` is the default. When the `cmux` CLI and socket are reachable, the
-workflow uses the active cmux workspace for the manager plus one unfocused
-plain terminal pane per active role. Each role is launched by the pinned
-provider-aware runner, so its pane shows the selected provider's ordinary
-console output instead of a condensed ledger. Roles and follow-up turns launch
-directly through the runner, never through another `TRIP-*` or `codex-*`
-orchestration wrapper and never by sending prose to an idle shell. Hook-disabled
-sessions resolve the current cmux workspace explicitly. The workflow does not
-add post-patch Git status/diff commands, pane-locking machinery, Markdown
-previews, diff previews, browsers, or simulators. The user keeps all
-interaction in the manager pane; role panes
-are passive by convention and remain open for scrollback. `--cmux off`
-disables integration; `TRIP_CMUX` can override the installed setting per run.
-Missing or failing cmux falls back to direct collaboration without blocking
-work. No timer daemon, polling loop, terminal multiplexer dependency, or
-separate timing database is installed.
+Do not use scripts/install.py as the interactive installer. Do not require
+Python. Do not create ARCHI.md, ARCHI-rules.md, or a workflow-owned
+documentation tree. Preserve an existing AGENTS.md and show me an exact patch
+for missing guidance; if AGENTS.md is absent, show me the complete proposed
+file. Do not change AGENTS.md without my explicit approval.
 
-During active work, the manager reports progress at least every 60 seconds and
-checks a silent role before recovery. Focused tests must prove causal boundaries
-with observable downstream controls rather than matching return values alone.
-Writers must publish a warning and pause before material scope expansion so the
-user can intervene through the normal Codex conversation.
+Keep this active host agent as manager. Ask me to choose the adapter, provider,
+exact model, effort, and supported options for Explorer, Plan reviewer,
+Implementer/fixer, Code reviewer, and Final verifier. Never silently choose or
+substitute a provider or model.
 
-Code readability is an installed essential contract, not a project-specific
-option. Names and structure explain the normal path. Comments and KDoc stay
-brief and are reserved for non-obvious contracts, invariants, rationale,
-lifecycle or concurrency constraints, security boundaries, and platform
-limitations; they never narrate the next line. Writer, manager-integration,
-code-review, and final-conformance gates all enforce this rule by meaning rather
-than by a comment quota.
+Show me the planned live preflight calls and warn me about provider quota
+before running them. Do not write installation state unless every required
+profile passes. Before applying the installation, show me the complete
+AGENTS.md proposal, role matrix, project configuration, adapters, preflight
+summary, and exact paths. Wait for my explicit installation approval and
+validate the installed state before reporting completion.
 
-## Proportional execution for every task
+Do not commit, push, tag, publish, release, run a device, or make unrelated
+project changes.
+```
 
-Every task gets a concise ownership/dependency map. Tightly coupled work uses
-one retained writer; independent exact-file lanes may run concurrently after
-shared seams are frozen. One manager-owned build slot serializes commands that
-share build state. The installed test-coverage profile determines whether a
-task uses minimal, moderate, or extensive automated coverage; all profiles keep
-tests causal and make manual boundaries explicit. New support machinery remains
-a separate approval decision. The manager integrates once, runs one
-independent review and one retained recheck, then runs one applicable
-post-review final matrix. These rules apply to bounded, broad, sliced, and
-consolidated work—not only audit remediation.
+The source `SKILL.md` is authoritative once the agent reads it. The detailed
+prompt prevents a generic “copy these files” interpretation and makes the
+required approval boundaries visible from the beginning.
 
-## Validate
+#### 4. Check the agent's proposed bootstrap
+
+Before interactive setup begins, the agent should:
+
+1. confirm the exact source and target Git repository;
+2. inspect the target's current status and existing guidance;
+3. identify the project skill directory supported by the active host;
+4. check for an existing or partial TRIP Explorer installation;
+5. copy only the three bootstrap skills without overwriting existing paths; and
+6. read and begin the copied `trip-explorer-init/SKILL.md`.
+
+After that, continue with [Complete interactive setup](#complete-interactive-setup).
+
+### Manual bootstrap fallback
+
+Use this method when your agent cannot read the TRIP Explorer checkout and the
+target repository in the same session.
+
+#### 1. Choose the skill directory your agent reads
+
+The skill directory belongs inside the project you want to configure. Common
+layouts include:
+
+| Host setup | Typical project skill directory |
+| --- | --- |
+| Agents using the shared project convention | `.agents/skills/` |
+| Claude Code | `.claude/skills/` |
+| Another `SKILL.md`-compatible agent | The project skill directory documented by that agent |
+
+Choose one directory that your active host agent actually discovers. If you do
+not know which one it uses, ask it before copying anything:
+
+> Where do you discover project-local `SKILL.md` skills in this repository?
+> Give me the exact directory path, but do not create or modify anything yet.
+
+This question matters because setup itself is a skill: it cannot run until the
+host can find `trip-explorer-init/SKILL.md`.
+
+#### 2. Copy the three skill folders
+
+For a project using `.agents/skills/`:
+
+```bash
+mkdir -p /path/to/your-project/.agents/skills
+cp -R /path/to/trip-explorer-workflow/trip-explorer-install/assets/templates/trip-explorer-init \
+      /path/to/trip-explorer-workflow/trip-explorer-install/assets/templates/trip-explorer-upgrade \
+      /path/to/trip-explorer-workflow/trip-explorer-install/assets/templates/trip-explorer-workflow \
+      /path/to/your-project/.agents/skills/
+```
+
+For Claude Code using `.claude/skills/`:
+
+```bash
+mkdir -p /path/to/your-project/.claude/skills
+cp -R /path/to/trip-explorer-workflow/trip-explorer-install/assets/templates/trip-explorer-init \
+      /path/to/trip-explorer-workflow/trip-explorer-install/assets/templates/trip-explorer-upgrade \
+      /path/to/trip-explorer-workflow/trip-explorer-install/assets/templates/trip-explorer-workflow \
+      /path/to/your-project/.claude/skills/
+```
+
+Use one destination, not both, unless your host documentation explicitly
+requires both. The destination should now contain:
+
+```text
+<your-agent-skill-directory>/
+├── trip-explorer-init/SKILL.md
+├── trip-explorer-upgrade/SKILL.md
+└── trip-explorer-workflow/SKILL.md
+```
+
+#### 3. Start setup from your agent chat
+
+Open `/path/to/your-project` in your coding agent and invoke the init skill using
+the syntax supported by that host. For example:
+
+```text
+$trip-explorer-init MyProject
+```
+
+Some hosts expose skills as slash commands instead:
+
+```text
+/trip-explorer-init MyProject
+```
+
+The `$` or `/` is host syntax; do not type both. If the skill is visible but
+your agent does not support either form, use this plain-language fallback:
+
+> Read the project-local `trip-explorer-init/SKILL.md` completely and perform
+> it for this repository using the project name MyProject.
+
+If your agent cannot locate that file, stop and correct the copy destination
+before proceeding.
+
+## Complete interactive setup
+
+The following steps are the same whether the agent imported the workflow or you
+copied the bootstrap skills manually.
+
+### Answer the setup questions
+
+Init pauses for real user decisions; it does not silently invent project policy
+or choose models. You will be asked about:
+
+- missing project guidance to propose for `AGENTS.md`;
+- the project's normal verification commands;
+- test-coverage expectations;
+- whether optional cmux role consoles should be used; and
+- the installed agent/provider/model to use for each delegated role.
+
+The coverage choice controls what the workflow expects on future tasks:
+
+| Choice | What it means |
+| --- | --- |
+| `minimal` | Default to no new tests; allow at most one cheap causal test when it is clearly justified. |
+| `moderate` | Expect focused causal coverage for meaningful changed behavior using existing test seams. |
+| `extensive` | Expect comprehensive relevant success, failure, boundary, regression, and interaction coverage where existing deterministic seams permit. |
+
+No choice authorizes the workflow to create a new test framework, add a
+dependency, or run a simulator, emulator, or physical device without separate
+approval.
+
+For cmux, choose `auto` if you are unsure. cmux is an optional terminal tool
+that can show delegated CLI agents in separate panes. If it is not installed or
+does not work, the workflow continues directly without it.
+
+#### Only one agent or model installed?
+
+That is a supported starting point. Select the same detected adapter and exact
+model for Explorer, Plan reviewer, Implementer/fixer, Code reviewer, and Final
+verifier. Init may warn that review diversity is weaker; that is a warning, not
+a failed installation. Each role still receives a separate logical session and
+the required authority. You can select different providers or models in a later
+approved reconfiguration.
+
+The role authority and session rules are fixed for safety; you are choosing who
+fills each role, not weakening the role:
+
+| Role | Required authority | Required session |
+| --- | --- | --- |
+| Explorer | Read-only | Retained |
+| Plan reviewer | Read-only | Retained |
+| Implementer/fixer | Workspace write | Retained |
+| Code reviewer | Read-only | Retained |
+| Final verifier | Read-only | Always fresh |
+
+### Allow the live preflight
+
+Before writing installation state, init shows the unique model profiles it
+needs to test and warns that the calls may use network access or provider quota.
+The tests use small nonce prompts and disposable repositories to confirm that
+the exact models are authenticated, invokable, and able to honor their assigned
+authority and session behavior.
+
+Useful terms you will see during setup:
+
+| Term | Meaning |
+| --- | --- |
+| Host or manager | The coding agent currently talking to you and controlling the workflow. |
+| Adapter | The safe invocation method for a provider or installed agent, such as the Codex CLI, Claude CLI, a native agent mechanism, or a structured custom CLI. |
+| Profile | One exact adapter, provider, model, effort, authority, and session combination selected for a role. |
+| Preflight | A real but minimal invocation proving that the selected profile works before installation. |
+| Receipt | The normalized record of a successful preflight, stored in `preflight.json`; it contains evidence, not credentials or raw logs. |
+| Retained session | The role keeps or can be rehydrated with its prior role context for follow-up work. |
+| Fresh session | A new role invocation with no inherited reviewer thread; required for final verification. |
+| Read-only / workspace-write | Whether the role may only inspect the repository or may modify its assigned files. |
+
+If a profile fails, installation stops before writing workflow state. Fix the
+provider login, model name, executable, or capability and retry; init never
+silently substitutes another model.
+
+### Review and approve the complete proposal
+
+After every profile passes, init shows:
+
+- the exact `AGENTS.md` patch or complete proposed new file;
+- the project configuration and test policy;
+- the role-to-profile matrix;
+- the adapter definitions;
+- a summary of successful preflight receipts; and
+- every path it will create or update.
+
+Read this as you would an installation summary from any other tool. Existing
+`AGENTS.md` content must remain intact. Approving setup does not authorize a Git
+commit, push, release, device run, or unrelated project change.
+
+## Verify the installation
+
+Init should explicitly report that installed-state validation passed and that
+the workflow is ready. You can also confirm these human-visible signals:
+
+- the three `SKILL.md` files remain under the skill directory used by your
+  host;
+- `.agents/trip-explorer/manifest.json` exists;
+- `.agents/trip-explorer/config.json`, `adapters.json`, and `preflight.json`
+  exist;
+- `AGENTS.md` is unchanged unless you approved the exact patch; and
+- `.local/trip-explorer/` is ignored by Git.
+
+From the project root, this command should print the ignored probe path:
+
+```bash
+git check-ignore .local/trip-explorer/.ignore-probe
+```
+
+If setup installed the optional runtime helpers and Python happens to be
+available, you may run the deterministic validator too. It is not required for
+an agent-native installation:
+
+```bash
+python3 .agents/trip-explorer/bin/validate_installed.py --project .
+```
+
+Do not treat a partial file tree or an unfinished question as a successful
+install. Init is complete only after the final validation passes.
+
+## Troubleshooting installation
+
+### The agent cannot read the source checkout
+
+Keep the target repository as the active workspace, then add the TRIP Explorer
+checkout as a second readable workspace folder or approve the agent's request
+for read access. If the host cannot expose both locations, use the
+[manual bootstrap fallback](#manual-bootstrap-fallback). Do not grant write
+access to unrelated directories merely to complete the import.
+
+### The agent starts installing into the TRIP Explorer source repository
+
+Stop before approving writes. Reopen the project that should receive the
+workflow as the active workspace and repeat the import request, naming the
+current Git repository as the target. The TRIP Explorer checkout is the source,
+not the installation target.
+
+### The init skill is not recognized
+
+The skill folders are probably in a directory your host does not scan. Confirm
+that the selected project skill directory contains
+`trip-explorer-init/SKILL.md`, restart or refresh the host if its documentation
+requires that, and use the plain-language invocation shown above.
+
+### A provider executable exists, but preflight says it is unauthenticated
+
+Log in using that provider's normal CLI or application flow, then retry the
+failed profile. The presence of an executable alone does not prove that it can
+invoke the requested model.
+
+### The requested model is rejected or falls back to another model
+
+Use the exact model name exposed by the selected provider and retry. A fallback
+is intentionally treated as failure because installation must not claim that a
+different model was verified.
+
+### A read-only or retained-session capability fails
+
+Choose an adapter that can enforce the fixed role contract. Do not weaken a
+review role to workspace-write or make the Final verifier resume an existing
+thread merely to get through setup.
+
+### cmux is missing or unavailable
+
+Nothing is wrong with the workflow. `auto` and `on` fall back to direct role
+invocation; select `off` later if you do not want future cmux probes.
+
+### Setup reports a partial installation
+
+Do not delete project files blindly. Ask the active agent to inventory the
+three skill directories and `.agents/trip-explorer/`, identify which paths
+predated the current attempt, and propose a safe reconciliation before retrying.
+
+### The target already has TRIP Explorer installed
+
+Do not overwrite it or repeat Fresh installation. Obtain the newer package in
+an ignored staging directory and follow
+[Upgrade without losing project customization](#upgrade-without-losing-project-customization).
+
+## Run your first task
+
+Start from the project root in the same host-agent chat. For example:
+
+```text
+$trip-explorer-workflow Add validation and a clear error message when an empty
+project name is submitted.
+```
+
+Use your host's slash-command form or the same plain-language skill fallback if
+needed. During the first run, expect this sequence:
+
+1. The manager and Explorer inspect the repository and clarify the request.
+2. The manager presents a concrete plan after independent Plan review.
+3. You approve, reject, or revise that plan.
+4. The manager separately asks for implementation authorization.
+5. The configured Implementer/fixer makes the bounded changes.
+6. Independent Code review, applicable checks, and a fresh Final verifier
+   inspect the candidate.
+7. The manager compares the delivered behavior with your actual request and
+   reports what is verified, unverified, or still incomplete.
+
+Those two approvals are deliberately separate. Approving a plan does not start
+edits, and authorizing edits does not authorize commits, pushes, tags, releases,
+device runs, or destructive actions.
+
+## The heart of the workflow: `AGENTS.md`
+
+Installed agents need durable project facts: where authoritative documentation
+lives, which conventions matter, which commands provide useful evidence, which
+platform checks are manual, and what authority the workflow does or does not
+have. This project uses the established `AGENTS.md` convention for that context.
+
+### When `AGENTS.md` already exists
+
+Init reads it completely and preserves it. If essential guidance is missing,
+init presents one exact proposed patch and waits for explicit approval. It does
+not replace, silently rewrite, or expand the file into an architecture
+encyclopedia.
+
+### When `AGENTS.md` does not exist
+
+Init derives a concise proposal from repository evidence, shows the complete
+file, and waits for approval before creating it. Agent-specific files may point
+to `AGENTS.md` when their host requires that, but init does not duplicate or
+overwrite existing instructions.
+
+Upgrade never edits `AGENTS.md`.
+
+## How setup works behind the scenes
+
+You do not need to perform the following mechanics yourself. They explain what
+the setup conversation is checking before it reports success.
+
+1. **Validates the target** — resolves the exact Git root, inventories existing
+   instructions and changes, and rejects escaping or symlinked destinations.
+2. **Understands the project** — discovers relevant guidance, verification
+   commands, documentation ownership, manual boundaries, and optional cmux
+   preference from repository evidence and user input.
+3. **Proposes guidance** — preserves an existing `AGENTS.md` or presents the
+   exact new file when one is needed.
+4. **Collects project policy** — asks for `minimal`, `moderate`, or `extensive`
+   automated-test expectations. No level silently authorizes new test
+   infrastructure, simulator/emulator runs, or device checks.
+5. **Configures delegated roles** — pauses for the user to choose the provider,
+   adapter, exact model, effort, and supported options for every specialist
+   role.
+6. **Runs live preflight** — proves that every unique selected profile can be
+   invoked with its required authority and session behavior.
+7. **Shows one final proposal** — displays the guidance patch, role matrix,
+   adapters, normalized probe evidence, configuration, and exact paths before
+   requesting installation approval.
+8. **Installs coherently** — writes the complete package and versioned base as
+   one staged unit, validates it, and rolls back only artifacts created by the
+   failed attempt if anything goes wrong.
+
+Nothing silently chooses a provider or model. A failed or ambiguous probe
+blocks installation and lets the user correct the profile, retry, select a
+different profile, or abort.
+
+## The multi-agent harness
+
+The host agent stays active as manager throughout the workflow. Installation
+configures these five delegated roles:
+
+| Role | Authority | Session | Responsibility |
+| --- | --- | --- | --- |
+| Explorer | Read-only | Retained | Establish repository facts and keep discovery context. |
+| Plan reviewer | Read-only | Retained | Independently challenge the proposed plan. |
+| Implementer/fixer | Workspace write | Retained | Implement approved, bounded ownership and accepted repairs. |
+| Code reviewer | Read-only | Retained | Review the integrated candidate independently. |
+| Final verifier | Read-only | Fresh | Verify the frozen final candidate without inheriting another role's thread. |
+
+The same model may serve more than one role, but each role gets a separate
+logical session. Init warns when the writer and every reviewer use the same
+model because model diversity is weaker, but it does not prohibit that choice.
+
+```mermaid
+flowchart TD
+    U["User"] --> M["Active host agent<br/><b>Manager</b>"]
+    M --> E["Explorer<br/>read-only · retained"]
+    E --> P["Manager drafts plan"]
+    P --> PR{"Plan reviewer<br/>read-only · retained"}
+    PR -->|"changes requested"| P
+    PR -->|"approved"| A{"User approves plan<br/>and authorizes implementation"}
+    A --> I["Implementer/fixer<br/>workspace-write · retained"]
+    I --> M
+    M --> CR{"Code reviewer<br/>read-only · retained"}
+    CR -->|"accepted findings"| I
+    CR -->|"approved"| V{"Final verifier<br/>read-only · fresh"}
+    V -->|"repair required"| I
+    V -->|"verified"| F["Manager checks request<br/>and reports completion"]
+```
+
+Planning approval and implementation authorization remain separate. Permission
+to implement does not imply permission to commit, push, merge, tag, publish,
+release, run a device, or perform another external or destructive action.
+
+## Provider and model selection
+
+Codex and Claude CLI adapters are built in when their executables are available.
+Other installed agents and models can be configured through either:
+
+- a host-native agent mechanism; or
+- a structured custom CLI adapter consisting of an executable and argument
+  array.
+
+Custom adapters are data, not shell scripts. They cannot contain evaluated
+shell commands, command substitutions, unknown placeholders, or stored
+credentials. Profiles and adapters declare whether they can enforce read-only
+or workspace-write authority and whether they support fresh or retained
+sessions.
+
+Before installation writes, init shows the unique live calls it intends to
+make and warns that they may use network access or provider quota. For each
+unique profile it verifies:
+
+- the adapter and real executable or native mechanism;
+- authentication when a non-mutating status check is available;
+- acceptance of the exact requested model and supported effort/tier;
+- an exact random-nonce response with no reported fallback;
+- enforced read-only or workspace-write authority as required;
+- resume support for retained roles; and
+- a genuinely fresh invocation for the final verifier.
+
+Successful receipts contain normalized evidence, not credentials, raw logs,
+environment dumps, or hidden reasoning. Runtime role resolution fails closed if
+the installed provider, model, authority, session, or preflight evidence no
+longer matches.
+
+## How the engineering workflow runs
+
+`$trip-explorer-workflow` is one continuous planning-to-verification flow:
+
+1. The manager and retained Explorer establish repository-grounded facts.
+2. The manager drafts a concrete plan and the configured Plan reviewer
+   challenges it.
+3. The user approves the exact plan and separately authorizes implementation.
+4. One retained Implementer/fixer owns tightly coupled work. Multiple writers
+   are allowed only for genuinely independent, exact-file lanes with frozen
+   shared seams.
+5. The manager integrates once and runs focused invalidated checks.
+6. The independent Code reviewer reviews the complete candidate. Accepted
+   findings return to the configured Implementer/fixer for one consolidated
+   repair and retained recheck.
+7. The manager freezes the candidate and runs the applicable post-review
+   verification matrix.
+8. A fresh Final verifier checks the frozen candidate.
+9. The manager re-reads the user's actual request, reconciles every requested
+   behavior with evidence, and owns the final completion decision.
+
+The installed test-coverage policy controls the expected automated evidence for
+every task. Existing deterministic test seams are preferred; new harnesses,
+dependencies, permanent fixtures, device runs, and material scope expansions
+remain separate approval decisions.
+
+## Upgrade without losing project customization
+
+First, clone, download, or pull a newer copy of this repository somewhere
+outside the target project. Do not overwrite the installed skills directly.
+
+From the target project root, copy that newer package into a new version-specific
+directory under the already ignored `.local/trip-explorer/` area. For example:
+
+```bash
+mkdir -p .local/trip-explorer/upgrade-source/0.9.0
+cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
+      .local/trip-explorer/upgrade-source/0.9.0/
+```
+
+Replace `0.9.0` with the version you actually downloaded. Then invoke the
+installed upgrade skill from your host-agent chat:
+
+```text
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.9.0/trip-explorer-install
+```
+
+Slash-command and plain-language invocation fallbacks work the same way as they
+do for init. The path is relative to the target project root.
+
+Upgrade compares three states:
+
+1. the recorded old generic base;
+2. the active, possibly customized installation; and
+3. the staged new generic base.
+
+Uncustomized package files can be proposed as a coherent replacement.
+Customized files receive an exact three-way proposal; conflicts are shown, not
+guessed. `AGENTS.md`, project configuration, role mappings, selected providers
+and models, custom adapters, and preflight evidence remain project-owned.
+Schema migrations are proposed explicitly, and only affected profiles are
+re-probed after approval.
+
+Upgrade remains read-only until the user approves the exact actions. It does
+not authorize a commit, push, tag, release, or deletion of staging.
+
+## Optional Python helpers and cmux visibility
+
+Python is not part of the normal installation or upgrade requirement. The
+package retains optional helpers for maintainers and hosts that want:
+
+- deterministic package and installed-state validation;
+- structured custom/built-in CLI role projection; or
+- optional cmux panes that show each CLI-backed role's ordinary provider
+  console.
+
+The cmux mode defaults to `auto`. Missing or failing cmux falls back to direct
+agent invocation and never blocks, retries, changes, or completes workflow work.
+Role panes are passive observation surfaces; the user continues interacting
+with the manager. cmux does not own workflow state.
+
+The optional `scripts/install.py` helper is deliberately non-interactive. It
+accepts only already-approved project configuration, adapters, and successful
+preflight receipts. It never chooses agents or models and is not the primary
+installation path.
+
+## Installed project state
+
+A completed installation contains the three skills in the host-specific skill
+directory you selected, plus canonical workflow state under
+`.agents/trip-explorer/`:
+
+```text
+<host-project-skill-directory>/
+├── trip-explorer-init/
+├── trip-explorer-upgrade/
+└── trip-explorer-workflow/
+
+.agents/trip-explorer/
+├── adapters.json
+├── base/<version>/
+├── bin/
+├── config.json
+├── manifest.json
+└── preflight.json
+
+.local/trip-explorer/       # ignored runtime ledgers and upgrade staging
+AGENTS.md                   # project-owned; never overwritten
+```
+
+The versioned base covers all package-owned skills and runtime helpers so an
+upgrade can distinguish upstream changes from project customization.
+
+## Package validation for maintainers
+
+Python is used for this source package's maintainer tests, even though target
+installation itself does not require Python:
 
 ```bash
 python3 -m unittest discover -s trip-explorer-install/tests -v
 python3 trip-explorer-install/scripts/validate_package.py \
   --root trip-explorer-install
+git diff --check
 ```
+
+The package validator checks the skill set, provider-neutral workflow contract,
+init and upgrade ownership boundaries, runtime references, and version parity.
+The focused tests cover failed-preflight no-write behavior, `AGENTS.md`
+preservation, adapter safety, selected-model command construction, installed
+state validation, partial-install rejection, and non-destructive upgrade
+staging.
+
+## Project status
+
+This repository is an independent adaptation of
+[TRIP Workflow](https://github.com/PiLastDigit/TRIP-workflow), not an official
+release of the upstream project. Consult the upstream repository for its
+original three-stage Plan → Implement → Release workflow and `ARCHI.md`
+convention; consult this README and the installed skills for this variation's
+manager-harness and `AGENTS.md` contracts.

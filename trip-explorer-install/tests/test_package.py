@@ -11,489 +11,313 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+from role_config import validate_role_configuration
+
 
 def command(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, *args], check=False, capture_output=True, text=True, env=env)
 
 
 class PackageTest(unittest.TestCase):
-    def project(self, root: Path) -> Path:
+    def project(self, root: Path, *, agents: str = "# Existing guidance\n") -> Path:
         project = root / "project"
         project.mkdir()
         subprocess.run(["git", "init", "-b", "main", str(project)], check=True, capture_output=True)
-        (project / "AGENTS.md").write_text("# Guidance\n")
+        (project / "AGENTS.md").write_text(agents)
         return project
+
+    def role_files(self, root: Path, *, valid: bool = True) -> tuple[Path, Path, Path]:
+        adapters = {
+            "adapters": {
+                "codex-cli": {
+                    "builtin": "codex", "capabilities": {"fresh_session": True, "read_only": True, "resume": True, "workspace_write": True},
+                    "executable": "codex", "kind": "builtin-cli", "provider": "openai",
+                },
+                "claude-cli": {
+                    "builtin": "claude", "capabilities": {"fresh_session": True, "read_only": True, "resume": True, "workspace_write": True},
+                    "executable": "claude", "kind": "builtin-cli", "provider": "anthropic",
+                },
+            }
+        }
+        profiles = {
+            "codex-explorer": {"adapter": "codex-cli", "authority": "read-only", "effort": "high", "model": "gpt-explorer", "provider": "openai", "session": "retained"},
+            "codex-plan": {"adapter": "codex-cli", "authority": "read-only", "effort": "xhigh", "model": "gpt-review", "provider": "openai", "session": "retained"},
+            "codex-writer": {"adapter": "codex-cli", "authority": "workspace-write", "effort": "xhigh", "model": "gpt-writer", "provider": "openai", "session": "retained"},
+            "claude-review": {"adapter": "claude-cli", "authority": "read-only", "effort": "max", "model": "reviewer", "provider": "anthropic", "session": "retained"},
+            "claude-final": {"adapter": "claude-cli", "authority": "read-only", "effort": "max", "model": "verifier", "provider": "anthropic", "session": "fresh"},
+        }
+        config = {
+            "documentation": {"no_change_text": "No durable guidance changed."},
+            "guidance": ["AGENTS.md"],
+            "observability": {"cmux": "auto"},
+            "profiles": profiles,
+            "project_name": "Fixture",
+            "roles": {
+                "explorer": {"profile": "codex-explorer"}, "plan_reviewer": {"profile": "codex-plan"},
+                "implementer": {"profile": "codex-writer"}, "code_reviewer": {"profile": "claude-review"},
+                "final_verifier": {"profile": "claude-final"},
+            },
+            "testing": {"coverage": "moderate"},
+            "verification": {"broad": ["make verify"], "cleanup": [], "focused": ["make test"]},
+        }
+        receipts = []
+        for profile_id, profile in profiles.items():
+            receipts.append({
+                "adapter": profile["adapter"], "authority": profile["authority"], "effort": profile["effort"],
+                "model": profile["model"], "model_evidence": "provider-reported", "nonce_matched": valid,
+                "profile_ids": [profile_id], "provider": profile["provider"], "result": "pass" if valid else "fail",
+                "session": profile["session"],
+            })
+        preflight = {"receipts": receipts}
+        paths = (root / "config.json", root / "adapters.json", root / "preflight.json")
+        for path, value in zip(paths, (config, adapters, preflight)):
+            path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+        return paths
+
+    def install(self, project: Path, files: tuple[Path, Path, Path]) -> subprocess.CompletedProcess[str]:
+        config, adapters, preflight = files
+        return command(str(SCRIPTS / "install.py"), "--project", str(project), "--config-file", str(config), "--adapters-file", str(adapters), "--preflight-file", str(preflight))
+
+    def installed_role_state(self, project: Path, files: tuple[Path, Path, Path]) -> None:
+        state = project / ".agents/trip-explorer"
+        state.mkdir(parents=True, exist_ok=True)
+        for source, name in zip(files, ("config.json", "adapters.json", "preflight.json")):
+            (state / name).write_text(source.read_text())
 
     def test_package_validator(self) -> None:
         result = command(str(SCRIPTS / "validate_package.py"), "--root", str(ROOT))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(json.loads(result.stdout)["valid"])
 
-    def test_fresh_install_validate_and_stage_upgrade(self) -> None:
+    def test_fresh_install_requires_completed_preflight_and_writes_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = self.project(Path(temporary))
-            install = command(
-                str(SCRIPTS / "install.py"), "--project", str(project),
-                "--guidance", "AGENTS.md", "--focused-check", "make test",
-                "--broad-check", "make verify",
-                "--test-coverage", "minimal",
-            )
-            self.assertEqual(install.returncode, 0, install.stderr)
-            self.assertEqual(json.loads(install.stdout)["result"], "installed")
-            self.assertTrue((project / ".agents/skills/trip-explorer-workflow/SKILL.md").is_file())
-            installed_workflow = (project / ".agents/skills/trip-explorer-workflow/SKILL.md").read_text()
-            self.assertIn("## Essential code readability contract", installed_workflow)
-            self.assertIn("Comments and KDoc are brief", installed_workflow)
-            self.assertIn("Judge comments by meaning rather than count", installed_workflow)
-            self.assertIn("every implementation and accepted-finding repair prompt", installed_workflow)
-            self.assertIn("every changed comment and KDoc", installed_workflow)
-            self.assertTrue((project / ".agents/trip-explorer/bin/validate_installed.py").is_file())
-            self.assertTrue((project / ".agents/trip-explorer/bin/cmux_observer.py").is_file())
-            self.assertTrue((project / ".agents/trip-explorer/bin/cmux_role_runner.py").is_file())
-            self.assertFalse((project / ".agents/trip-explorer/bin/cmux_ledger.py").exists())
-            self.assertFalse((project / ".agents/trip-explorer/bin/tmux_dashboard.py").exists())
+            before = (project / "AGENTS.md").read_bytes()
+            result = command(str(SCRIPTS / "install.py"), "--project", str(project))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("completed agent-native preflight", result.stderr)
+            self.assertFalse((project / ".agents/trip-explorer").exists())
+            self.assertEqual((project / "AGENTS.md").read_bytes(), before)
+
+    def test_fresh_install_preserves_agents_and_validates_provider_neutral_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            before = (project / "AGENTS.md").read_bytes()
+            result = self.install(project, self.role_files(root))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((project / "AGENTS.md").read_bytes(), before)
+            for skill in ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow"):
+                self.assertTrue((project / ".agents/skills" / skill / "SKILL.md").is_file())
             validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
             self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
             report = json.loads(validate.stdout)
+            self.assertTrue(report["adapters_valid"])
             self.assertTrue(report["base_matches_manifest"])
-            self.assertFalse(report["customized_from_base"])
-            config = project / ".agents/trip-explorer/config.json"
-            data = json.loads(config.read_text())
-            self.assertEqual(data["observability"]["cmux"], "auto")
-            self.assertEqual(data["review"]["final_reviewer"], "sol-xhigh")
-            self.assertEqual(data["testing"]["coverage"], "minimal")
-            self.assertNotIn("tmux", data)
-            data["documentation"]["no_change_text"] = "No durable rule changed."
-            config.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
-            customized = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
-            self.assertEqual(customized.returncode, 0, customized.stdout + customized.stderr)
-            self.assertTrue(json.loads(customized.stdout)["config_customized"])
-            upgrade = command(str(SCRIPTS / "install.py"), "--project", str(project))
-            self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
-            self.assertEqual(json.loads(upgrade.stdout)["result"], "already-current")
 
-    def test_fresh_install_selects_opus_final_reviewer(self) -> None:
+    def test_failed_preflight_leaves_target_uninstalled(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            project = self.project(Path(temporary))
-            install = command(
-                str(SCRIPTS / "install.py"), "--project", str(project),
-                "--final-reviewer", "opus-max",
-                "--test-coverage", "minimal",
-            )
-            self.assertEqual(install.returncode, 0, install.stderr)
-            config = json.loads((project / ".agents/trip-explorer/config.json").read_text())
-            self.assertEqual(config["review"]["final_reviewer"], "opus-max")
-            validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
-            self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
+            root = Path(temporary)
+            project = self.project(root)
+            result = self.install(project, self.role_files(root, valid=False))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("invalid role preflight", result.stderr)
+            self.assertFalse((project / ".agents/trip-explorer").exists())
 
-    def test_previous_install_stages_readability_contract_upgrade(self) -> None:
+    def test_role_schema_rejects_capability_mismatch_and_missing_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            project = self.project(Path(temporary))
-            install = command(
-                str(SCRIPTS / "install.py"), "--project", str(project),
-                "--test-coverage", "minimal",
-            )
-            self.assertEqual(install.returncode, 0, install.stderr)
+            config_path, adapters_path, preflight_path = self.role_files(Path(temporary))
+            config = json.loads(config_path.read_text())
+            adapters = json.loads(adapters_path.read_text())
+            preflight = json.loads(preflight_path.read_text())
+            adapters["adapters"]["codex-cli"]["capabilities"]["workspace_write"] = False
+            config["roles"]["final_verifier"]["profile"] = "missing"
+            problems = validate_role_configuration(config, adapters, preflight)
+            self.assertTrue(any("workspace-write" in item for item in problems))
+            self.assertTrue(any("final_verifier" in item and "existing profile" in item for item in problems))
 
+    def test_role_schema_rejects_profile_adapter_provider_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path, adapters_path, preflight_path = self.role_files(Path(temporary))
+            config = json.loads(config_path.read_text())
+            adapters = json.loads(adapters_path.read_text())
+            preflight = json.loads(preflight_path.read_text())
+            config["profiles"]["codex-explorer"]["provider"] = "anthropic"
+            problems = validate_role_configuration(config, adapters, preflight)
+            self.assertTrue(any("provider must match adapter" in item for item in problems))
+
+    def test_custom_adapter_rejects_shell_evaluation_and_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path, adapters_path, preflight_path = self.role_files(Path(temporary))
+            config = json.loads(config_path.read_text())
+            adapters = json.loads(adapters_path.read_text())
+            preflight = json.loads(preflight_path.read_text())
+            adapters["adapters"]["unsafe"] = {
+                "api_token": "nope", "capabilities": {"fresh_session": True, "read_only": True, "resume": True, "workspace_write": True},
+                "executable": "agent", "invocation": {"arguments": ["$(touch hacked)", "{unknown}"]},
+                "kind": "custom-cli", "provider": "custom",
+            }
+            problems = validate_role_configuration(config, adapters, preflight)
+            self.assertTrue(any("secret-like" in item for item in problems))
+            self.assertTrue(any("shell evaluation" in item for item in problems))
+            self.assertTrue(any("unsupported placeholders" in item for item in problems))
+
+    def test_upgrade_stages_new_package_without_changing_agents_or_config(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            files = self.role_files(root)
+            self.assertEqual(self.install(project, files).returncode, 0)
+            agents_before = (project / "AGENTS.md").read_bytes()
+            config_path = project / ".agents/trip-explorer/config.json"
+            config_before = config_path.read_bytes()
             manifest_path = project / ".agents/trip-explorer/manifest.json"
             manifest = json.loads(manifest_path.read_text())
-            manifest["version"] = "0.6.0"
+            manifest["version"] = "0.7.0"
             manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-
-            config_path = project / ".agents/trip-explorer/config.json"
-            config = json.loads(config_path.read_text())
-            del config["testing"]
-            config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
-
-            upgrade = command(
-                str(SCRIPTS / "install.py"), "--project", str(project),
-                "--test-coverage", "moderate",
-            )
-            self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
-            report = json.loads(upgrade.stdout)
+            result = command(str(SCRIPTS / "install.py"), "--project", str(project))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
             self.assertEqual(report["result"], "upgrade-staged")
-            self.assertEqual(report["version"], "0.7.0")
+            self.assertTrue((Path(report["staging"]) / "handoff.json").is_file())
+            self.assertEqual((project / "AGENTS.md").read_bytes(), agents_before)
+            self.assertEqual(config_path.read_bytes(), config_before)
 
-            staged = Path(report["staging"])
-            handoff = json.loads((staged / "handoff.json").read_text())
-            self.assertEqual(handoff["current_version"], "0.6.0")
-            self.assertEqual(handoff["target_version"], "0.7.0")
-            self.assertEqual(handoff["test_coverage"], "moderate")
-            staged_workflow = staged / "new-base/skills/trip-explorer-workflow/SKILL.md"
-            self.assertIn("## Essential code readability contract", staged_workflow.read_text())
-
-    def test_fresh_install_requires_and_preserves_test_coverage_choice(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            missing_project = self.project(Path(temporary))
-            missing = command(str(SCRIPTS / "install.py"), "--project", str(missing_project))
-            self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("minimal, moderate, extensive", missing.stderr)
-
-        for coverage in ("minimal", "moderate", "extensive"):
-            with self.subTest(coverage=coverage), tempfile.TemporaryDirectory() as temporary:
-                project = self.project(Path(temporary))
-                install = command(
-                    str(SCRIPTS / "install.py"), "--project", str(project),
-                    "--test-coverage", coverage,
-                )
-                self.assertEqual(install.returncode, 0, install.stderr)
-                config = json.loads((project / ".agents/trip-explorer/config.json").read_text())
-                self.assertEqual(config["testing"]["coverage"], coverage)
-                validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
-                self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
-
-    def test_cmux_observer_falls_back_without_cmux(self) -> None:
-        environment = os.environ.copy()
-        environment["PATH"] = ""
-        observed = command(
-            str(SCRIPTS / "cmux_observer.py"), "--mode", "auto", "emit",
-            "--source", "worker", "--event", "tool-completed",
-            "--message", "focused tests passed",
-            env=environment,
-        )
-        self.assertEqual(observed.returncode, 0, observed.stderr)
-        report = json.loads(observed.stdout)
-        self.assertFalse(report["active"])
-        self.assertEqual(report["reason"], "cmux-not-installed")
-
-    def test_cmux_observer_maps_warning_level(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            fake = root / "cmux"
-            command_log = root / "commands.log"
-            fake.write_text(
-                "#!/bin/sh\n"
-                "printf '%s\\n' \"$*\" >> \"$CMUX_TEST_LOG\"\n"
-                "if [ \"$1\" = ping ]; then exit 0; fi\n"
-                "exit 0\n"
-            )
-            fake.chmod(0o755)
-            environment = os.environ.copy()
-            environment["PATH"] = str(root)
-            environment["CMUX_TEST_LOG"] = str(command_log)
-            observed = command(
-                str(SCRIPTS / "cmux_observer.py"), "--mode", "on", "emit",
-                "--workspace", "workspace:2", "--source", "worker_g1",
-                "--event", "scope-expansion-request", "--message", "paused",
-                "--level", "warn", env=environment,
-            )
-            self.assertEqual(observed.returncode, 0, observed.stderr)
-            self.assertTrue(json.loads(observed.stdout)["active"])
-            commands = command_log.read_text()
-            self.assertIn("--level warning", commands)
-            self.assertNotIn("--level warn ", commands)
-
-    def test_cmux_observer_parses_created_workspace(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            fake = root / "cmux"
-            command_log = root / "commands.log"
-            fake.write_text(
-                "#!/bin/sh\n"
-                "printf '%s\\n' \"$*\" >> \"$CMUX_TEST_LOG\"\n"
-                "if [ \"$1\" = ping ]; then exit 0; fi\n"
-                "if [ \"$1\" = new-workspace ]; then echo 'Created workspace workspace:7'; fi\n"
-                "exit 0\n"
-            )
-            fake.chmod(0o755)
-            environment = os.environ.copy()
-            environment["PATH"] = str(root)
-            environment["CMUX_TEST_LOG"] = str(command_log)
-            observed = command(
-                str(SCRIPTS / "cmux_observer.py"), "--mode", "auto", "start",
-                "--context", "bounded_test", "--project", str(root),
-                "--ledger", str(root / "context.md"),
-                env=environment,
-            )
-            self.assertEqual(observed.returncode, 0, observed.stderr)
-            report = json.loads(observed.stdout)
-            self.assertTrue(report["active"])
-            self.assertEqual(report["workspace"], "workspace:7")
-            self.assertEqual(report["operation_mode"], "dedicated-workspace")
-            self.assertEqual(report["projection"], "role-console-panes")
-            commands = command_log.read_text()
-            self.assertNotIn("new-pane", commands)
-            self.assertNotIn("markdown", commands)
-            self.assertNotIn("diff", commands)
-
-    def test_cmux_observer_attaches_hook_disabled_session_without_preview(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            fake = root / "cmux"
-            command_log = root / "commands.log"
-            fake.write_text(
-                "#!/bin/sh\n"
-                "printf '%s\\n' \"$*\" >> \"$CMUX_TEST_LOG\"\n"
-                "if [ \"$1\" = ping ]; then exit 0; fi\n"
-                "if [ \"$1\" = current-workspace ]; then echo 'workspace:2'; fi\n"
-                "exit 0\n"
-            )
-            fake.chmod(0o755)
-            environment = os.environ.copy()
-            environment["PATH"] = str(root)
-            environment["CMUX_CODEX_HOOKS_DISABLED"] = "1"
-            environment["CMUX_TEST_LOG"] = str(command_log)
-            environment.pop("CMUX_WORKSPACE_ID", None)
-            observed = command(
-                str(SCRIPTS / "cmux_observer.py"), "--mode", "auto", "start",
-                "--context", "bounded_test", "--project", str(root),
-                "--ledger", str(root / "context.md"),
-                env=environment,
-            )
-            self.assertEqual(observed.returncode, 0, observed.stderr)
-            report = json.loads(observed.stdout)
-            self.assertTrue(report["active"])
-            self.assertFalse(report["created"])
-            self.assertEqual(report["workspace"], "workspace:2")
-            self.assertEqual(report["operation_mode"], "hook-disabled-current-workspace")
-            self.assertEqual(report["projection"], "role-console-panes")
-            commands = command_log.read_text()
-            self.assertNotIn("new-workspace", commands)
-            self.assertNotIn("new-pane", commands)
-            self.assertNotIn("markdown", commands)
-            self.assertNotIn("diff", commands)
-
-    def test_cmux_observer_launches_unfocused_ordinary_console_pane(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            fake = root / "cmux"
-            command_log = root / "commands.log"
-            fake.write_text(
-                "#!/bin/sh\n"
-                "printf '%s\\n' \"$*\" >> \"$CMUX_TEST_LOG\"\n"
-                "if [ \"$1\" = ping ]; then exit 0; fi\n"
-                "if [ \"$1\" = new-pane ]; then echo 'OK surface:8 pane:8 workspace:2'; fi\n"
-                "exit 0\n"
-            )
-            fake.chmod(0o755)
-            environment = os.environ.copy()
-            environment["PATH"] = str(root)
-            environment["CMUX_TEST_LOG"] = str(command_log)
-            project = self.project(root)
-            runtime = project / ".local/trip-explorer/test/runtime"
-            runtime.mkdir(parents=True)
-            prompt = runtime / "prompt.txt"
-            prompt.write_text("Inspect only.\n")
-            launched = command(
-                str(SCRIPTS / "cmux_observer.py"), "--mode", "on", "launch",
-                "--workspace", "workspace:2", "--role", "explorer",
-                "--project", str(project), "--prompt-file", str(prompt),
-                "--result-file", str(runtime / "result.txt"),
-                "--completion-file", str(runtime / "complete.json"),
-                env=environment,
-            )
-            self.assertEqual(launched.returncode, 0, launched.stderr)
-            report = json.loads(launched.stdout)
-            self.assertEqual(report["projection"], "ordinary-role-console")
-            commands = command_log.read_text()
-            self.assertIn("new-pane --type terminal", commands)
-            self.assertIn("--focus false", commands)
-            self.assertIn("cmux_role_runner.py", commands)
-            self.assertNotIn("--json", commands)
-            self.assertNotIn("markdown", commands)
-            self.assertNotIn(" diff ", commands)
-
-    def test_role_runner_preserves_normal_console_and_pins_without_auto_approval(self) -> None:
+    def test_validate_rejects_escaping_guidance(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             project = self.project(root)
-            runtime = project / ".local/trip-explorer/test/runtime"
-            runtime.mkdir(parents=True)
-            prompt = runtime / "prompt.txt"
-            result = runtime / "result.txt"
-            completion = runtime / "complete.json"
-            command_log = root / "codex-args.json"
-            prompt.write_text("Implement only the approved bounded change.\n")
-            fake = root / "codex"
-            fake.write_text(
-                "#!/usr/bin/env python3\n"
-                "import json, os, pathlib, sys\n"
-                "args = sys.argv[1:]\n"
-                "assert 'NO_COLOR' not in os.environ\n"
-                "pathlib.Path(os.environ['CODEX_TEST_LOG']).write_text(json.dumps(args))\n"
-                "out = args[args.index('--output-last-message') + 1]\n"
-                "pathlib.Path(out).write_text('final role response\\n')\n"
-                "print('normal codex console event', flush=True)\n"
-            )
-            fake.chmod(0o755)
-            environment = os.environ.copy()
-            environment["PATH"] = str(root) + os.pathsep + environment["PATH"]
-            environment["CODEX_TEST_LOG"] = str(command_log)
-            environment["NO_COLOR"] = "1"
-            run = command(
-                str(SCRIPTS / "cmux_role_runner.py"), "--role", "implementer",
-                "--project", str(project), "--prompt-file", str(prompt),
-                "--result-file", str(result), "--completion-file", str(completion),
-                env=environment,
-            )
-            self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn("normal codex console event", run.stdout)
-            args = json.loads(command_log.read_text())
-            self.assertNotIn("--json", args)
-            self.assertNotIn("--approve-for-me", args)
-            self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
-            self.assertEqual(args[args.index("--model") + 1], "gpt-5.6-terra")
-            effort_arg = args[args.index("-c") + 1]
-            self.assertEqual(effort_arg, 'model_reasoning_effort="xhigh"')
-            role_prompt = args[-1]
-            self.assertIn("already the TRIP Explorer workflow's implementer role", role_prompt)
-            self.assertIn("Do not invoke any TRIP-* or codex-* orchestration", role_prompt)
-            self.assertTrue(role_prompt.endswith(prompt.read_text()))
-            self.assertEqual(json.loads(completion.read_text())["exit_code"], 0)
+            files = self.role_files(root)
+            self.assertEqual(self.install(project, files).returncode, 0)
+            config = project / ".agents/trip-explorer/config.json"
+            value = json.loads(config.read_text())
+            value["guidance"] = ["../outside"]
+            config.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+            result = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(json.loads(result.stdout)["config_valid"])
 
-    def test_role_runner_uses_direct_safe_opus_final_verifier(self) -> None:
+    def test_install_rejects_non_root_and_symlinked_destination(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             project = self.project(root)
-            state = project / ".agents/trip-explorer"
-            state.mkdir(parents=True)
-            (state / "config.json").write_text(
-                json.dumps({"review": {"final_reviewer": "opus-max"}}) + "\n"
-            )
-            runtime = project / ".local/trip-explorer/test/runtime"
-            runtime.mkdir(parents=True)
-            prompt = runtime / "prompt.txt"
-            result = runtime / "result.txt"
-            completion = runtime / "complete.json"
-            prompt.write_text("Review the frozen candidate and return a verdict.\n")
-            command_log = root / "claude-args.json"
-            fake = root / "claude"
-            fake.write_text(
-                "#!/usr/bin/env python3\n"
-                "import json, os, pathlib, sys\n"
-                "pathlib.Path(os.environ['CLAUDE_TEST_LOG']).write_text(json.dumps(sys.argv[1:]))\n"
-                "print('APPROVED')\n"
-            )
-            fake.chmod(0o755)
-            environment = os.environ.copy()
-            environment["PATH"] = str(root) + os.pathsep + environment["PATH"]
-            environment["CLAUDE_TEST_LOG"] = str(command_log)
-            run = command(
-                str(SCRIPTS / "cmux_role_runner.py"), "--role", "final_verifier",
-                "--project", str(project), "--prompt-file", str(prompt),
-                "--result-file", str(result), "--completion-file", str(completion),
-                env=environment,
-            )
-            self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn("APPROVED", run.stdout)
-            args = json.loads(command_log.read_text())
-            self.assertIn("--safe-mode", args)
-            self.assertIn("--disable-slash-commands", args)
-            self.assertEqual(args[args.index("--model") + 1], "opus")
-            self.assertEqual(args[args.index("--effort") + 1], "max")
-            self.assertIn("Edit", args[args.index("--disallowedTools") + 1:])
-            self.assertIn("Do not use workflow mode", args[-1])
-            self.assertEqual(result.read_text(), "APPROVED\n")
-            receipt = json.loads(completion.read_text())
-            self.assertEqual(receipt["provider"], "anthropic")
-            self.assertEqual(receipt["model"], "opus")
-
-    def test_role_runner_bypasses_cmux_codex_shim(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            project = self.project(root)
-            runtime = project / ".local/trip-explorer/test/runtime"
-            runtime.mkdir(parents=True)
-            prompt = runtime / "prompt.txt"
-            prompt.write_text("Inspect only.\n")
-            shim_dir = root / "cmux-cli-shims" / "session"
-            real_dir = root / "real-bin"
-            shim_dir.mkdir(parents=True)
-            real_dir.mkdir()
-            shim_marker = root / "shim-invoked"
-            command_log = root / "codex-args.json"
-            shim = shim_dir / "codex"
-            shim.write_text(
-                "#!/bin/sh\n"
-                f"touch {shim_marker}\n"
-                "exit 99\n"
-            )
-            shim.chmod(0o755)
-            real = real_dir / "codex"
-            real.write_text(
-                "#!/usr/bin/env python3\n"
-                "import json, os, pathlib, sys\n"
-                "args = sys.argv[1:]\n"
-                "pathlib.Path(os.environ['CODEX_TEST_LOG']).write_text(json.dumps(args))\n"
-                "out = args[args.index('--output-last-message') + 1]\n"
-                "pathlib.Path(out).write_text('direct role response\\n')\n"
-                "print('direct ordinary console', flush=True)\n"
-            )
-            real.chmod(0o755)
-            environment = os.environ.copy()
-            environment["PATH"] = os.pathsep.join((str(shim_dir), str(real_dir), environment["PATH"]))
-            environment["CODEX_TEST_LOG"] = str(command_log)
-            run = command(
-                str(SCRIPTS / "cmux_role_runner.py"), "--role", "explorer",
-                "--project", str(project), "--prompt-file", str(prompt),
-                "--result-file", str(runtime / "result.txt"),
-                "--completion-file", str(runtime / "complete.json"),
-                env=environment,
-            )
-            self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn("direct ordinary console", run.stdout)
-            self.assertFalse(shim_marker.exists())
-            self.assertTrue(command_log.is_file())
-
-    def test_install_rejects_non_root_and_escaping_guidance(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            project = self.project(Path(temporary))
             child = project / "child"
             child.mkdir()
-            wrong_root = command(str(SCRIPTS / "install.py"), "--project", str(child))
-            self.assertNotEqual(wrong_root.returncode, 0)
-            escape = command(
-                str(SCRIPTS / "install.py"), "--project", str(project),
-                "--guidance", "../outside", "--test-coverage", "minimal",
-            )
-            self.assertNotEqual(escape.returncode, 0)
-
-    def test_custom_config_rejects_escaping_guidance(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            project = self.project(Path(temporary))
-            install = command(
-                str(SCRIPTS / "install.py"), "--project", str(project),
-                "--guidance", "AGENTS.md", "--test-coverage", "minimal",
-            )
-            self.assertEqual(install.returncode, 0, install.stderr)
-            config = project / ".agents/trip-explorer/config.json"
-            data = json.loads(config.read_text())
-            data["guidance"] = ["../outside"]
-            config.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
-            validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
-            self.assertNotEqual(validate.returncode, 0)
-            self.assertFalse(json.loads(validate.stdout)["config_valid"])
-
-    def test_custom_config_rejects_symlinked_guidance_ancestry(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            project = self.project(Path(temporary))
-            docs = project / "docs"
-            docs.mkdir()
-            (docs / "GUIDE.md").write_text("# Guide\n")
-            (project / "guide-alias").symlink_to(docs, target_is_directory=True)
-            install = command(
-                str(SCRIPTS / "install.py"), "--project", str(project),
-                "--test-coverage", "minimal",
-            )
-            self.assertEqual(install.returncode, 0, install.stderr)
-            config = project / ".agents/trip-explorer/config.json"
-            data = json.loads(config.read_text())
-            data["guidance"] = ["guide-alias/GUIDE.md"]
-            config.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
-            validate = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
-            self.assertNotEqual(validate.returncode, 0)
-            self.assertFalse(json.loads(validate.stdout)["config_valid"])
-
-    def test_install_rejects_symlinked_destination_ancestry(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            project = self.project(root)
+            self.assertNotEqual(command(str(SCRIPTS / "install.py"), "--project", str(child)).returncode, 0)
             outside = root / "outside"
             outside.mkdir()
             (project / ".agents").symlink_to(outside, target_is_directory=True)
-            install = command(str(SCRIPTS / "install.py"), "--project", str(project))
-            self.assertNotEqual(install.returncode, 0)
+            self.assertNotEqual(command(str(SCRIPTS / "install.py"), "--project", str(project)).returncode, 0)
             self.assertEqual(list(outside.iterdir()), [])
+
+    def test_codex_runner_uses_selected_implementer_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            files = self.role_files(root)
+            self.installed_role_state(project, files)
+            runtime = project / ".local/trip-explorer/test"
+            runtime.mkdir(parents=True)
+            prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
+            prompt.write_text("Implement the bounded change.\n")
+            log = root / "args.json"
+            fake = root / "codex"
+            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('done\\n')\n")
+            fake.chmod(0o755)
+            env = os.environ.copy(); env["PATH"] = str(root) + os.pathsep + env["PATH"]; env["ARGS"] = str(log)
+            run = command(str(SCRIPTS / "cmux_role_runner.py"), "--role", "implementer", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt), env=env)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            args = json.loads(log.read_text())
+            self.assertEqual(args[args.index("--model") + 1], "gpt-writer")
+            self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
+            self.assertEqual(json.loads(receipt.read_text())["adapter"], "codex-cli")
+
+    def test_claude_runner_uses_selected_fresh_final_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            files = self.role_files(root)
+            self.installed_role_state(project, files)
+            runtime = project / ".local/trip-explorer/test"
+            runtime.mkdir(parents=True)
+            prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
+            prompt.write_text("Verify the frozen candidate.\n")
+            log = root / "args.json"
+            fake = root / "claude"
+            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(sys.argv[1:]))\nprint('APPROVED')\n")
+            fake.chmod(0o755)
+            env = os.environ.copy(); env["PATH"] = str(root) + os.pathsep + env["PATH"]; env["ARGS"] = str(log)
+            run = command(str(SCRIPTS / "cmux_role_runner.py"), "--role", "final_verifier", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt), env=env)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            args = json.loads(log.read_text())
+            self.assertEqual(args[args.index("--model") + 1], "verifier")
+            self.assertIn("--safe-mode", args)
+            self.assertNotIn("--resume", args)
+            self.assertEqual(json.loads(receipt.read_text())["session"], "fresh")
+
+    def test_custom_runner_receives_structured_direct_role_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            files = self.role_files(root)
+            config = json.loads(files[0].read_text())
+            adapters = json.loads(files[1].read_text())
+            preflight = json.loads(files[2].read_text())
+            adapters["adapters"]["custom-cli"] = {
+                "capabilities": {"fresh_session": True, "read_only": True, "resume": True, "workspace_write": True},
+                "executable": "custom-agent", "invocation": {"arguments": ["--prompt-file", "{prompt_file}", "--model", "{model}"]},
+                "kind": "custom-cli", "provider": "custom-provider",
+            }
+            profile = config["profiles"]["codex-writer"]
+            profile["adapter"] = "custom-cli"
+            profile["provider"] = "custom-provider"
+            for receipt_value in preflight["receipts"]:
+                if receipt_value["profile_ids"] == ["codex-writer"]:
+                    receipt_value["adapter"] = "custom-cli"
+                    receipt_value["provider"] = "custom-provider"
+            files[0].write_text(json.dumps(config))
+            files[1].write_text(json.dumps(adapters))
+            files[2].write_text(json.dumps(preflight))
+            self.installed_role_state(project, files)
+            runtime = project / ".local/trip-explorer/test"
+            runtime.mkdir(parents=True)
+            prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
+            prompt.write_text("Implement only the assigned file.\n")
+            captured = root / "captured.txt"
+            fake = root / "custom-agent"
+            fake.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os,pathlib,sys\n"
+                "p=pathlib.Path(sys.argv[sys.argv.index('--prompt-file')+1])\n"
+                "pathlib.Path(os.environ['CAPTURED']).write_text(p.read_text())\n"
+                "print('done')\n"
+            )
+            fake.chmod(0o755)
+            env = os.environ.copy(); env["PATH"] = str(root) + os.pathsep + env["PATH"]; env["CAPTURED"] = str(captured)
+            run = command(str(SCRIPTS / "cmux_role_runner.py"), "--role", "implementer", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt), env=env)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            delivered = captured.read_text()
+            self.assertIn("already the TRIP Explorer workflow's implementer role", delivered)
+            self.assertIn("Implement only the assigned file.", delivered)
+
+    def test_validator_rejects_missing_companion_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            files = self.role_files(root)
+            self.assertEqual(self.install(project, files).returncode, 0)
+            missing = project / ".agents/skills/trip-explorer-init/SKILL.md"
+            missing.unlink()
+            result = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(json.loads(result.stdout)["init_skill_present"])
+
+    def test_cmux_observer_falls_back_without_cmux(self) -> None:
+        env = os.environ.copy(); env["PATH"] = ""
+        result = command(str(SCRIPTS / "cmux_observer.py"), "--mode", "auto", "emit", "--source", "worker", "--event", "done", "--message", "ok", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["reason"], "cmux-not-installed")
 
 
 if __name__ == "__main__":

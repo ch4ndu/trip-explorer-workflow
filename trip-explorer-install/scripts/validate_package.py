@@ -12,7 +12,9 @@ from pathlib import Path
 
 REQUIRED = (
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
-    "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/install.py", "scripts/validate_installed.py",
+    "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/install.py", "scripts/role_config.py", "scripts/validate_installed.py",
+    "assets/templates/trip-explorer-init/SKILL.md", "assets/templates/trip-explorer-init/agents/openai.yaml",
+    "assets/templates/trip-explorer-upgrade/SKILL.md", "assets/templates/trip-explorer-upgrade/agents/openai.yaml",
     "assets/templates/trip-explorer-workflow/SKILL.md",
     "assets/templates/trip-explorer-workflow/agents/openai.yaml",
 )
@@ -40,7 +42,12 @@ def main() -> int:
         if not (root / name).is_file():
             problems.append(f"missing {name}")
     if not problems:
-        for relative, expected in (("SKILL.md", "trip-explorer-install"), ("assets/templates/trip-explorer-workflow/SKILL.md", "trip-explorer-workflow")):
+        for relative, expected in (
+            ("SKILL.md", "trip-explorer-install"),
+            ("assets/templates/trip-explorer-init/SKILL.md", "trip-explorer-init"),
+            ("assets/templates/trip-explorer-upgrade/SKILL.md", "trip-explorer-upgrade"),
+            ("assets/templates/trip-explorer-workflow/SKILL.md", "trip-explorer-workflow"),
+        ):
             name, description = frontmatter(root / relative)
             if name != expected or not description:
                 problems.append(f"invalid frontmatter: {relative}")
@@ -85,9 +92,9 @@ def main() -> int:
             "Never send prompt, correction, stop, or follow-up prose directly",
             "never call `cmux markdown` or `cmux diff`",
             "manager alone declares completion",
-            "`gpt-5.6-terra` / `xhigh`",
-            "review.final_reviewer",
-            "`opus-max`",
+            "roles.<role>.profile",
+            "Required session",
+            "never resumes another role",
             "ownership/dependency map",
             "one build owner",
             "New automated tests default to zero",
@@ -102,18 +109,29 @@ def main() -> int:
             "scoped hashes",
             "post-review final matrix",
             "Essential code readability contract",
-            "Comments and KDoc are brief",
+            "Prefer fewer comments",
+            "ordinary control flow, assignments, delegation",
+            "Do not add KDoc merely because a declaration is public",
+            "Retained comments and KDoc are brief",
             "Judge comments by meaning rather than count",
             "every implementation and accepted-finding repair prompt",
-            "every changed comment and KDoc",
+            "every added or changed comment and KDoc",
         )
         for value in required_terms:
             if value not in template:
                 problems.append(f"generic workflow missing contract: {value}")
         installer = (root / "scripts/install.py").read_text()
-        for value in ("--test-coverage", '"minimal", "moderate", "extensive"', '"testing": {"coverage"'):
+        for value in ("--config-file", "--adapters-file", "--preflight-file", "validate_role_configuration"):
             if value not in installer:
-                problems.append(f"installer missing test coverage contract: {value}")
+                problems.append(f"installer missing provider-neutral contract: {value}")
+        init_skill = (root / "assets/templates/trip-explorer-init/SKILL.md").read_text()
+        for value in ("Never replace it", "Before installation writes", "Any failure blocks installation", "The manager is never selectable"):
+            if value not in init_skill:
+                problems.append(f"init skill missing contract: {value}")
+        upgrade_skill = (root / "assets/templates/trip-explorer-upgrade/SKILL.md").read_text()
+        for value in ("Upgrade never edits it", "three-way proposal", "Never change selected providers"):
+            if value not in upgrade_skill:
+                problems.append(f"upgrade skill missing contract: {value}")
         forbidden_contracts = (
             "one retained bounded implementer",
             "One retained bounded writer",

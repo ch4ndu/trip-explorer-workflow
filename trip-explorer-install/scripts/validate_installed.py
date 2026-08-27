@@ -6,8 +6,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from role_config import validate_role_configuration
 
 
 def hashes(root: Path) -> dict[str, str]:
@@ -18,13 +21,24 @@ def hashes(root: Path) -> dict[str, str]:
     }
 
 
+def active_package_hashes(project: Path, state: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    skills = project / ".agents" / "skills"
+    for name in ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow"):
+        root = skills / name
+        for key, value in hashes(root).items():
+            result[f"skills/{name}/{key}"] = value
+    for key, value in hashes(state / "bin").items():
+        result[f"bin/{key}"] = value
+    return result
+
+
 def config_valid(data: object, project: Path) -> bool:
     if not isinstance(data, dict):
         return False
     verification = data.get("verification")
     documentation = data.get("documentation")
     observability = data.get("observability")
-    review = data.get("review")
     testing = data.get("testing")
     guidance = data.get("guidance")
     guidance_valid = isinstance(guidance, list)
@@ -59,8 +73,8 @@ def config_valid(data: object, project: Path) -> bool:
         and isinstance(documentation.get("no_change_text"), str)
         and isinstance(observability, dict)
         and observability.get("cmux") in ("auto", "on", "off")
-        and isinstance(review, dict)
-        and review.get("final_reviewer") in ("sol-xhigh", "opus-max")
+        and isinstance(data.get("roles"), dict)
+        and isinstance(data.get("profiles"), dict)
         and isinstance(testing, dict)
         and testing.get("coverage") in ("minimal", "moderate", "extensive")
     )
@@ -79,8 +93,14 @@ def main() -> int:
     version = str(manifest["version"])
     base = state / "base" / version
     installed = project / ".agents" / "skills" / "trip-explorer-workflow"
+    init_skill = project / ".agents" / "skills" / "trip-explorer-init" / "SKILL.md"
+    upgrade_skill = project / ".agents" / "skills" / "trip-explorer-upgrade" / "SKILL.md"
     config = state / "config.json"
+    adapters = state / "adapters.json"
+    preflight = state / "preflight.json"
     config_data = json.loads(config.read_text())
+    adapters_data = json.loads(adapters.read_text()) if adapters.is_file() else None
+    preflight_data = json.loads(preflight.read_text()) if preflight.is_file() else None
     initial_config = hashlib.sha256(config.read_bytes()).hexdigest() == manifest["config_sha256"]
     ignore = __import__("subprocess").run(
         ["git", "-C", str(project), "check-ignore", "-q", ".local/trip-explorer/.ignore-probe"], check=False
@@ -88,17 +108,23 @@ def main() -> int:
     report = {
         "base_matches_manifest": hashes(base) == manifest["base"],
         "bin_matches_manifest": hashes(state / "bin") == manifest["bin"],
+        "adapters_valid": adapters.is_file() and not validate_role_configuration(config_data, adapters_data, preflight_data),
         "config_customized": not initial_config,
         "config_valid": config_valid(config_data, project),
-        "customized_from_base": hashes(installed) != {
-            key.removeprefix("trip-explorer-workflow/"): value for key, value in manifest["base"].items()
-        },
+        "customized_from_base": active_package_hashes(project, state) != manifest["base"],
         "installed_skill_present": (installed / "SKILL.md").is_file(),
+        "init_skill_present": init_skill.is_file(),
         "local_state_ignored": ignore,
         "version": version,
+        "upgrade_skill_present": upgrade_skill.is_file(),
     }
     print(json.dumps(report, indent=2, sort_keys=True))
-    return 0 if all(report[key] for key in ("base_matches_manifest", "bin_matches_manifest", "config_valid", "installed_skill_present", "local_state_ignored")) else 1
+    required = (
+        "adapters_valid", "base_matches_manifest", "bin_matches_manifest",
+        "config_valid", "init_skill_present", "installed_skill_present",
+        "local_state_ignored", "upgrade_skill_present",
+    )
+    return 0 if all(report[key] for key in required) else 1
 
 
 if __name__ == "__main__":
