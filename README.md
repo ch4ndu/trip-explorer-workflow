@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.8.0-blue)
+![Version](https://img.shields.io/badge/version-0.9.0-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -49,7 +49,9 @@ making a few different choices:
 - The agent running the workflow remains the manager. Manager authority is
   never delegated or selected during installation.
 - Explorer, planning, implementation, review, and final verification can use
-  different providers or models selected by the user.
+  different providers or models selected by the user. Explorer launches only
+  under deterministic scope or evidence conditions rather than between every
+  workflow phase.
 - Every selected profile must prove that it is actually invokable before any
   installation state is written.
 - Existing project guidance and workflow customizations are preserved across
@@ -460,7 +462,8 @@ project name is submitted.
 Use your host's slash-command form or the same plain-language skill fallback if
 needed. During the first run, expect this sequence:
 
-1. The manager and Explorer inspect the repository and clarify the request.
+1. The manager performs a bounded repository scope census and launches Explorer
+   only when the deterministic activation gate is met.
 2. The manager presents a concrete plan after independent Plan review.
 3. You approve, reject, or revise that plan.
 4. The manager separately asks for implementation authorization.
@@ -535,7 +538,7 @@ configures these five delegated roles:
 
 | Role | Authority | Session | Responsibility |
 | --- | --- | --- | --- |
-| Explorer | Read-only | Retained | Establish repository facts and keep discovery context. |
+| Explorer | Read-only | Retained | Resolve a bounded repository-evidence question when the deterministic gate activates. |
 | Plan reviewer | Read-only | Retained | Independently challenge the proposed plan. |
 | Implementer/fixer | Workspace write | Retained | Implement approved, bounded ownership and accepted repairs. |
 | Code reviewer | Read-only | Retained | Review the integrated candidate independently. |
@@ -548,8 +551,10 @@ model because model diversity is weaker, but it does not prohibit that choice.
 ```mermaid
 flowchart TD
     U["User"] --> M["Active host agent<br/><b>Manager</b>"]
-    M --> E["Explorer<br/>read-only · retained"]
-    E --> P["Manager drafts plan"]
+    M --> G{"Explorer activation<br/>condition met?"}
+    G -->|"yes"| E["Explorer<br/>read-only · retained while needed"]
+    G -->|"no"| P["Manager drafts plan"]
+    E --> P
     P --> PR{"Plan reviewer<br/>read-only · retained"}
     PR -->|"changes requested"| P
     PR -->|"approved"| A{"User approves plan<br/>and authorizes implementation"}
@@ -602,7 +607,9 @@ longer matches.
 
 `$trip-explorer-workflow` is one continuous planning-to-verification flow:
 
-1. The manager and retained Explorer establish repository-grounded facts.
+1. The manager completes a bounded scope census. Explorer is launched only for
+   a qualifying multi-module/platform/contract/repository-wide/large-structural
+   scope, an unresolved census, or a later deterministic rescue condition.
 2. The manager drafts a concrete plan and the configured Plan reviewer
    challenges it.
 3. The user approves the exact plan and separately authorizes implementation.

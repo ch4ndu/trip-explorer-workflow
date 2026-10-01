@@ -1,6 +1,6 @@
 ---
 name: trip-explorer-workflow
-description: Run an opt-in Explorer-assisted engineering workflow with repository-grounded planning, exact independent review roles, explicit approval before edits, proportional exact-ownership implementers, verification pacing, per-task timing, and a manager-owned completion gate. Use only when the user invokes $trip-explorer-workflow or explicitly requests this workflow.
+description: Run an opt-in engineering workflow with deterministic conditional Explorer assistance, repository-grounded planning, exact independent review roles, explicit approval before edits, proportional exact-ownership implementers, verification pacing, per-task timing, and a manager-owned completion gate. Use only when the user invokes $trip-explorer-workflow or explicitly requests this workflow.
 ---
 
 # TRIP Explorer Workflow
@@ -57,7 +57,7 @@ effort, authority, or session mode.
 
 | Role | Required authority | Required session | Purpose |
 | --- | --- | --- | --- |
-| Explorer | `read-only` | `retained` | Persistent repository evidence thread. |
+| Explorer | `read-only` | `retained` | Conditional repository evidence specialist, retained only while an activated uncertainty remains open. |
 | Plan reviewer | `read-only` | `retained` | Independent reviewer; five calls maximum. |
 | Implementer/fixer | `workspace-write` | `retained` | One writer per independent exact-ownership lane; never integration or completion owner. |
 | Code reviewer | `read-only` | `retained` | Independent reviewer; five ordinary calls. |
@@ -214,10 +214,18 @@ attempts, never make an unchanged third attempt: narrow the check, inspect the
 failure, use an existing focused/compile alternative, or record an
 infrastructure boundary.
 
+## Deterministic Explorer activation
+
+Explorer is conditional, never a routine relay. Read [the activation reference](references/explorer-activation.md), complete its census, and launch only under its planning, rescue, or final conditions.
+Otherwise record `Explorer not invoked`. Never request routine capsules,
+post-wave deltas, or repair checks; apply the reference's output, measurement,
+retention, and second-rescue approval rules to every invocation.
+
 ## Planning and size
 
-1. Conduct manager/user discovery and use Explorer for factual paths,
-   contracts, consumers, tests, contradictions, uncertainties, and decisions.
+1. Conduct discovery and the bounded census. Apply the deterministic gate; ask
+   Explorer only its activated evidence question or plan directly from current
+   repository evidence.
 2. Interpret evidence and draft the file-level plan yourself with scope,
    architecture, edge cases, docs, verification, the installed test-coverage
    level and resulting test matrix, and exclusions.
@@ -350,10 +358,10 @@ the allowed categories before verified completion.
 
 ## Authorized implementation and review
 
-1. Ask Explorer for an implementation capsule with outcome, classification,
-   constraints, approved plan/snapshot, contracts, acceptance checks, docs,
-   ignored artifacts, risks, and the ownership/dependency map.
-2. Reconcile it yourself, then launch the single retained configured writer for
+1. Build the implementation capsule from outcome, classification, constraints,
+   plan/snapshot, contracts, acceptance checks, docs, artifacts, risks, and
+   ownership. Reconcile Explorer evidence against source; it is not authorization.
+2. Launch the single retained configured writer for
    bounded work or one retained configured writer per proven disjoint lane. Give
    every writer exact owned and protected paths, shared-seam state,
    dependencies, the essential code readability contract, selected test
@@ -430,8 +438,8 @@ broad check earlier only when a broad contract itself changed and name why
 focused evidence is insufficient. Empty/missing applicable configuration blocks
 verified completion.
 
-Then the manager checks every conformance dimension before Explorer
-traceability/final verification: exact module/source-set/platform placement,
+Then the manager checks every conformance dimension before final verification:
+exact module/source-set/platform placement,
 visibility, named docs/contracts, the essential code readability contract,
 the selected test coverage profile, owned/protected paths, prohibited
 dependencies or abstractions, preservation
@@ -448,7 +456,10 @@ acyclic direction, measured current scope, and material reduction.
 
 ## Fresh final gate
 
-1. Request a no-verdict Explorer traceability packet.
+1. Invoke no-verdict final Explorer traceability only for an explicitly
+   repository-wide request, three or more production modules, or unresolved
+   source-evidence conflict. Otherwise record `Final Explorer not invoked`;
+   every final pass remains bounded and supplies no verdict.
 2. Launch the configured fresh exact final verifier with authoritative
    paths/evidence only through its exact selected adapter. Require a fresh
    session, installed preflight match, enforced read-only authority, no

@@ -17,6 +17,7 @@ REQUIRED = (
     "assets/templates/trip-explorer-upgrade/SKILL.md", "assets/templates/trip-explorer-upgrade/agents/openai.yaml",
     "assets/templates/trip-explorer-workflow/SKILL.md",
     "assets/templates/trip-explorer-workflow/agents/openai.yaml",
+    "assets/templates/trip-explorer-workflow/references/explorer-activation.md",
 )
 
 
@@ -68,6 +69,8 @@ def main() -> int:
             except SyntaxError as error:
                 problems.append(f"invalid Python syntax: {source.name}: {error}")
         template = (root / "assets/templates/trip-explorer-workflow/SKILL.md").read_text()
+        explorer_activation = (root / "assets/templates/trip-explorer-workflow/references/explorer-activation.md").read_text()
+        normalized_explorer_activation = " ".join(explorer_activation.split())
         forbidden = ("JellyScope", "Jellyfin", "shared-ui", "desktop-app", "./gradlew", "scripts/verify.sh")
         for value in forbidden:
             if value in template:
@@ -116,10 +119,25 @@ def main() -> int:
             "Judge comments by meaning rather than count",
             "every implementation and accepted-finding repair prompt",
             "every added or changed comment and KDoc",
+            "Explorer is conditional, never a routine relay",
+            "references/explorer-activation.md",
+            "Explorer not invoked",
+            "Final Explorer not invoked",
         )
         for value in required_terms:
             if value not in template:
                 problems.append(f"generic workflow missing contract: {value}")
+        for value in (
+            "Bounded scope census",
+            "Production edits span two or more build modules",
+            "expected non-mechanical production edit set exceeds eight files",
+            "same verification gate still fails after two consecutive repair attempts",
+            "One rescue is the default maximum",
+            "Target at most about 800 words",
+            "manager reads avoided",
+        ):
+            if value not in normalized_explorer_activation:
+                problems.append(f"Explorer activation reference missing contract: {value}")
         installer = (root / "scripts/install.py").read_text()
         for value in ("--config-file", "--adapters-file", "--preflight-file", "validate_role_configuration"):
             if value not in installer:
@@ -137,6 +155,8 @@ def main() -> int:
             "One retained bounded writer",
             "remains sequential bounded Terra waves",
             "launch one retained Terra writer",
+            "Ask Explorer for an implementation capsule",
+            "Request a no-verdict Explorer traceability packet",
         )
         for value in forbidden_contracts:
             if value in template:
