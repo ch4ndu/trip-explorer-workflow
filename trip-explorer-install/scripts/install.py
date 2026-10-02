@@ -15,7 +15,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+sys.dont_write_bytecode = True
 from role_config import validate_role_configuration
+from validate_package import REQUIRED_RUNTIME
+from validate_installed import guidance_path
 
 
 VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -97,9 +100,7 @@ def relative_paths(project: Path, values: list[str]) -> list[str]:
         candidate = Path(value)
         if candidate.is_absolute() or ".." in candidate.parts:
             raise RuntimeError(f"guidance must be project-relative: {value}")
-        resolved = (project / candidate).resolve(strict=True)
-        if project not in resolved.parents:
-            raise RuntimeError(f"guidance escapes project: {value}")
+        guidance_path(project, value)
         checked.append(candidate.as_posix())
     return checked
 
@@ -109,7 +110,17 @@ def copy_package(template: Path, destination: Path, scripts: Path) -> None:
         shutil.copytree(template / skill, destination / "skills" / skill)
     bin_dir = destination / "bin"
     bin_dir.mkdir(parents=True)
-    for name in ("cmux_observer.py", "cmux_role_runner.py", "claude_console.py", "role_config.py", "validate_installed.py"):
+    names = json.loads((scripts.parent / "runtime-files.json").read_text())
+    if not isinstance(names, list) or not names or any(
+        not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*\.py", name)
+        for name in names
+    ) or len(names) != len(set(names)):
+        raise RuntimeError("invalid runtime-files.json")
+    if not REQUIRED_RUNTIME.issubset(names):
+        raise RuntimeError("runtime-files.json omits required helpers")
+    for name in names:
+        if (scripts / name).is_symlink() or not (scripts / name).is_file():
+            raise RuntimeError(f"missing or symlinked runtime helper: {name}")
         shutil.copy2(scripts / name, bin_dir / name)
 
 
@@ -186,6 +197,7 @@ def fresh_install(package: Path, project: Path, args: argparse.Namespace, versio
             "config_sha256": hashlib.sha256((staged / "config.json").read_bytes()).hexdigest(),
             "installed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
             "preflight_sha256": hashlib.sha256((staged / "preflight.json").read_bytes()).hexdigest(),
+            "skills_root": ".agents/skills",
             "version": version,
         }
         (staged / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
@@ -223,20 +235,28 @@ def main() -> int:
     version_tuple(version)
     project = repository(args.project)
     state = project / ".agents" / "trip-explorer" / "manifest.json"
-    skill_paths = [
-        project / ".agents" / "skills" / name
-        for name in ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow")
-    ]
-    installed_skills = [path.exists() for path in skill_paths]
     try:
+        from validate_installed import safe_path
+        manifest = json.loads(state.read_text()) if state.exists() else {}
+        if not isinstance(manifest, dict):
+            raise RuntimeError("installed manifest must be an object")
+        skills = safe_path(project, manifest.get("skills_root", ".agents/skills"))
+        installed_skills = [(skills / name).exists() for name in
+                            ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow")]
         if state.exists() != all(installed_skills) or any(installed_skills) != all(installed_skills):
             raise RuntimeError("partial installation detected; reconcile all three skills and manifest before retrying")
         if state.exists():
             ensure_local_ignore(project)
-            current = str(json.loads(state.read_text())["version"])
+            current = str(manifest.get("version", ""))
             current_key = version_tuple(current)
             target_key = version_tuple(version)
             if target_key == current_key:
+                from validate_installed import REQUIRED, inspect_installation
+                report, _ = inspect_installation(project)
+                if not all(report.get(key) for key in REQUIRED) or any(
+                    item.get("severity") == "error" for item in report.get("checks", [])
+                ):
+                    raise RuntimeError("same-version installation needs repair; run workflow_doctor.py --project " + str(project))
                 print(json.dumps({"result": "already-current", "version": version}, sort_keys=True))
                 return 0
             if target_key < current_key:

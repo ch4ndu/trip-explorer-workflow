@@ -74,7 +74,7 @@ commands, platform gates, and final report language.
 `.agents/trip-explorer/config.json` contains:
 
 - `project_name`
-- `guidance`: project-relative files to read when relevant
+- `guidance`: project-relative regular files or directories to read when relevant
 - `verification.focused`: development and repair commands
 - `verification.broad`: broad/project-wide final commands
 - `verification.cleanup`: cleanup commands after verification
@@ -102,8 +102,8 @@ best-effort integration explicitly. Both fall back to direct collaboration on
 any cmux failure; `off` skips probing. The installed `cmux_observer.py` attaches
 to hook-disabled current workspaces and opens passive role terminals backed by
 `cmux_role_runner.py`. The provider-aware runner invokes the selected CLI
-adapter, writes only the final response and completion receipt for manager
-orchestration, and does not auto-approve commands. Native-agent profiles remain
+adapter, writes the clean final response, atomic status metadata and completion
+receipt for manager orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
 
 Built-in CLI compatibility targets are Codex 0.159.2 and Claude Code 2.1.286.
@@ -117,9 +117,25 @@ Receipts distinguish provider exit from runner/result/session failures and
 record the native ID source; Codex uses its ordinary console header and Claude
 validates the session ID in stream events against its explicit CLI UUID. These
 are not model self-attestations or approval. Keep stderr separate from results.
-Bundle `claude_console.py` with the runner. Claude's `stream-json --verbose`
+Bundle the complete `runtime-files.json` helper set with the runner. Claude's `stream-json --verbose`
 events supply public text, tool invocation details, and completion/failure to
 the activity display. Only a successful final result event supplies the result
 file; malformed/missing/duplicate results and session mismatches fail closed.
 Do not persist raw event logs or expose private reasoning. This is a readable
 event display, not Claude's interactive UI or an agent-generated summary.
+
+Optional maintenance helpers remain evidence producers. The doctor compares
+safe installation inventories and recorded CLI identity without running model
+preflight or repairs. Saved upgrade previews bind sources, protected project
+state, and staged artifacts; drift invalidates a proposal, and rollback restores
+actual customization snapshots. Manifest `skills_root` identifies the host skill
+directory, defaulting to `.agents/skills` for older manifests.
+
+Run reports use matching final receipts as authority; missing terminal evidence
+is unknown and never authorizes retry. Status and usage metadata exclude raw
+messages and tool arguments. Cumulative Claude usage is attributed once per
+compatible session; unsupported metrics remain unknown. cmux completion notices
+are attempted once for an explicit workspace after the receipt exists, without
+changing the role outcome or waking a manager. The optional acceptance checker
+distinguishes requested-outcome evidence from builds/tests and checks scoped
+freshness; it never substitutes for manager review or completion.

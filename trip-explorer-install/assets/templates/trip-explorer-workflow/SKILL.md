@@ -68,9 +68,7 @@ commands, builds, tests, generators, Git/config mutation, workflow invocation,
 and delegation; the adapter must enforce read-only authority rather than rely
 on prose alone. Missing or mismatched capability is a blocking gate.
 
-Make Explorer, reviewers, and final verifiers explicitly read-only. Prohibit
-file/Git/config changes, write-producing commands, builds, tests, formatters,
-generators, and delegated writes. Never inspect while a writer is active.
+Never inspect while a writer is active.
 
 ## Identity and accounting
 
@@ -136,8 +134,10 @@ parallel units may overlap and must not be summed as total elapsed time.
 Maintain a living acceptance matrix in the ledger from request through final
 gate. For every requested outcome record owner, paths/platforms, implementation
 state, focused evidence, review disposition, final evidence, and any manual or
-device boundary. Scope discoveries update this matrix and may reclassify the
-task; they do not silently widen authorization.
+device boundary. Scope discoveries update this matrix without widening authority.
+For optional machine checks, read [evidence-format.md](references/evidence-format.md).
+For diagnostics, activity/usage reports, or upgrade previews, read
+[maintenance.md](references/maintenance.md). Helpers never declare completion.
 
 At every terminal complete or incomplete handoff, reconcile overall wall time
 against the exclusive phases. Report coverage percentage and unattributed time

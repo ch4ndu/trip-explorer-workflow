@@ -13,13 +13,18 @@ from pathlib import Path
 REQUIRED = (
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
     "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/install.py", "scripts/role_config.py", "scripts/validate_installed.py",
-    "scripts/claude_console.py",
+    "scripts/claude_console.py", "runtime-files.json", "scripts/export_bundle.py",
+    "scripts/workflow_doctor.py", "scripts/upgrade_preview.py", "scripts/run_report.py", "scripts/check_evidence.py",
     "assets/templates/trip-explorer-init/SKILL.md", "assets/templates/trip-explorer-init/agents/openai.yaml",
     "assets/templates/trip-explorer-upgrade/SKILL.md", "assets/templates/trip-explorer-upgrade/agents/openai.yaml",
     "assets/templates/trip-explorer-workflow/SKILL.md",
     "assets/templates/trip-explorer-workflow/agents/openai.yaml",
     "assets/templates/trip-explorer-workflow/references/explorer-activation.md",
+    "assets/templates/trip-explorer-workflow/references/evidence-format.md",
+    "assets/templates/trip-explorer-workflow/references/maintenance.md",
 )
+REQUIRED_RUNTIME = {"cmux_observer.py", "cmux_role_runner.py", "claude_console.py", "role_config.py",
+                    "validate_installed.py", "workflow_doctor.py", "upgrade_preview.py", "run_report.py", "check_evidence.py"}
 
 
 def frontmatter(path: Path) -> tuple[str, str]:
@@ -59,6 +64,20 @@ def main() -> int:
             problems.append("invalid VERSION")
         if not parent_version.is_file() or parent_version.read_text().strip() != version:
             problems.append("root and installer VERSION differ")
+        try:
+            runtime = json.loads((root / "runtime-files.json").read_text())
+            if not isinstance(runtime, list) or not runtime or any(
+                not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*\.py", name)
+                for name in runtime
+            ) or len(runtime) != len(set(runtime)):
+                raise ValueError("expected unique Python basenames")
+            if not REQUIRED_RUNTIME.issubset(runtime):
+                problems.append("runtime manifest omits required helpers")
+            for name in runtime:
+                if not (root / "scripts" / name).is_file() or (root / "scripts" / name).is_symlink():
+                    problems.append(f"missing or symlinked runtime helper: {name}")
+        except (ValueError, TypeError) as error:
+            problems.append(f"invalid runtime-files.json: {error}")
         workflow_yaml = (root / "assets/templates/trip-explorer-workflow/agents/openai.yaml").read_text()
         policy_lines = [line.strip() for line in workflow_yaml.splitlines() if line.strip() and not line.lstrip().startswith("#")]
         policy_ok = "policy:" in policy_lines and "allow_implicit_invocation: false" in policy_lines

@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -17,9 +18,8 @@ MAX_MESSAGE = 900
 MAX_SOURCE = 80
 CMUX_LEVEL = {"debug": "info", "info": "info", "warn": "warning", "error": "error"}
 CONTEXT_PATTERN = re.compile(r"^[a-z0-9_]+$")
-WORKSPACE_PATTERN = re.compile(
-    r"\b(workspace:[0-9]+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,36})\b"
-)
+WORKSPACE_ID_PATTERN = re.compile(r"workspace:[0-9]+|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+WORKSPACE_PATTERN = re.compile(r"(?<![A-Za-z0-9_:-])(" + WORKSPACE_ID_PATTERN.pattern + r")(?![A-Za-z0-9_:-])")
 SURFACE_PATTERN = re.compile(r"\b(surface:[0-9]+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,36})\b")
 
 
@@ -111,6 +111,8 @@ def open_role_pane(binary: str, workspace: str) -> tuple[str | None, str | None]
 
 
 def launch(args: argparse.Namespace, binary: str) -> int:
+    if not WORKSPACE_ID_PATTERN.fullmatch(args.workspace):
+        return result(False, reason="invalid-workspace")
     runner = Path(__file__).with_name("cmux_role_runner.py").resolve()
     if not runner.is_file():
         return result(False, reason="role-runner-missing", workspace=args.workspace)
@@ -133,6 +135,8 @@ def launch(args: argparse.Namespace, binary: str) -> int:
             str(args.result_file.resolve()),
             "--completion-file",
             str(args.completion_file.resolve()),
+            "--notify-workspace",
+            args.workspace,
         ] + (["--resume-session", args.resume_session] if args.resume_session else [])
     )
     for command in (
@@ -147,6 +151,50 @@ def launch(args: argparse.Namespace, binary: str) -> int:
         if completed.returncode != 0:
             return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
     return result(True, projection="ordinary-role-console", workspace=args.workspace, surface=surface)
+
+
+def notify_completion(completion_file: Path, workspace: str, *, mode: str = "auto") -> dict:
+    """Attempt one local notice after an authoritative receipt is saved."""
+    if not WORKSPACE_ID_PATTERN.fullmatch(workspace):
+        return {"active": False, "reason": "invalid-workspace"}
+    try:
+        receipt = json.loads(completion_file.read_text())
+        if not isinstance(receipt, dict) or receipt.get("status") not in ("completed", "failed") or not receipt.get("ended_at"):
+            return {"active": False, "reason": "completion-receipt-invalid"}
+        role = receipt.get("role")
+        if role not in ("explorer", "plan_reviewer", "implementer", "code_reviewer", "final_verifier"):
+            return {"active": False, "reason": "completion-role-invalid"}
+        exit_code = receipt.get("exit_code")
+        if type(exit_code) is not int or (receipt["status"] == "completed") != (exit_code == 0):
+            return {"active": False, "reason": "completion-status-invalid"}
+        notice_path = completion_file.with_name(completion_file.name + ".notice.json")
+        # A crash or ambiguous delivery leaves the claim in place. Never resend it.
+        try:
+            with notice_path.open("x", encoding="utf-8") as stream:
+                json.dump({"active": False, "reason": "delivery-unknown", "workspace": workspace}, stream)
+                stream.write("\n")
+        except FileExistsError:
+            return {"active": False, "reason": "notice-already-attempted"}
+        binary, reason = available(mode)
+        report = {"active": False, "reason": reason, "workspace": workspace}
+        if binary:
+            try:
+                sent = cmux_command(binary, "notify", "--workspace", workspace,
+                                    "--title", f"TRIP {role.replace('_', ' ')} {receipt['status']}",
+                                    "--body", f"Role receipt saved: {completion_file.name}. Manager verification is still required.",
+                                    workspace=workspace)
+                report = {"active": sent.returncode == 0, "workspace": workspace,
+                          "reason": "notification-submitted" if sent.returncode == 0 else "notification-unavailable"}
+            except (OSError, subprocess.TimeoutExpired):
+                report["reason"] = "delivery-unknown"
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=notice_path.parent, delete=False) as stream:
+            json.dump(report, stream, sort_keys=True)
+            stream.write("\n")
+            temporary = Path(stream.name)
+        temporary.replace(notice_path)
+        return report
+    except (OSError, ValueError, TypeError):
+        return {"active": False, "reason": "notification-unavailable"}
 
 
 def start(args: argparse.Namespace, binary: str) -> int:
@@ -267,6 +315,8 @@ def main() -> int:
     launch_parser.add_argument("--resume-session")
 
     args = parser.parse_args()
+    if args.action == "launch" and not WORKSPACE_ID_PATTERN.fullmatch(args.workspace):
+        return result(False, reason="invalid-workspace")
     if getattr(args, "context", None) and not CONTEXT_PATTERN.fullmatch(args.context):
         return result(False, reason="invalid-context")
     if getattr(args, "progress", None) is not None and not 0.0 <= args.progress <= 1.0:

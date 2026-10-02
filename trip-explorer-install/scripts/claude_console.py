@@ -6,6 +6,9 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from typing import Callable
+
+from run_report import claude_usage, unknown_usage
 
 
 MAX_EVENT_BYTES = 8 * 1024 * 1024
@@ -18,7 +21,7 @@ def terminal_text(value: str, limit: int | None = None) -> str:
 
 
 class ClaudeConsole:
-    def __init__(self, session_id: str):
+    def __init__(self, session_id: str, activity: Callable[[str, str | None], None] | None = None):
         self.expected_session_id = session_id
         self.session_id: str | None = None
         self.result: str | None = None
@@ -26,8 +29,12 @@ class ClaudeConsole:
         self.tools: dict[str, str] = {}
         self.last_text = ""
         self.result_seen = False
+        self.activity = activity or (lambda kind, tool=None: None)
+        self.usage = unknown_usage()
 
-    def fail(self, message: str) -> None:
+    def fail(self, message: str, *, preserve_usage: bool = False) -> None:
+        if not preserve_usage:
+            self.usage = unknown_usage()
         if self.error is None:
             self.error = message
             print(f"[Claude stream error] {message}", flush=True)
@@ -46,16 +53,19 @@ class ClaudeConsole:
         kind = event.get("type")
         if kind == "system" and event.get("subtype") == "init":
             self.check_session(event)
+            self.activity("init", None)
             model = terminal_text(str(event.get("model", "unreported")), 200)
             print(f"[Claude session] {self.session_id} | model: {model}", flush=True)
         elif kind == "assistant":
             for block in event.get("message", {}).get("content", []):
                 if block.get("type") == "text":
                     self.last_text = block["text"]
+                    self.activity("assistant", None)
                     print(terminal_text(self.last_text), flush=True)
                 elif block.get("type") == "tool_use":
                     name, tool_id = block["name"], block["id"]
                     self.tools[tool_id] = name
+                    self.activity("tool_start", name)
                     arguments = block.get("input", {})
                     details = []
                     for key in ("file_path", "path", "command", "pattern", "glob", "query"):
@@ -72,6 +82,7 @@ class ClaudeConsole:
                     continue
                 name = self.tools.pop(block.get("tool_use_id"), "tool")
                 failed = block.get("is_error") is True
+                self.activity("tool_failed" if failed else "tool_done", name)
                 print(terminal_text(f"[Tool {'failed' if failed else 'done'}] {name}", 300), flush=True)
                 if failed or name in ("Bash", "Grep", "Glob"):
                     output = block.get("content", "")
@@ -85,8 +96,11 @@ class ClaudeConsole:
                 return
             self.result_seen = True
             self.check_session(event)
+            self.activity("result", None)
+            if self.error is None and event.get("subtype") != "error_during_execution":
+                self.usage = claude_usage(event)
             if event.get("is_error") is not False or event.get("subtype") != "success":
-                self.fail("Claude reported an unsuccessful result.")
+                self.fail("Claude reported an unsuccessful result.", preserve_usage=True)
                 return
             result = event.get("result")
             if not isinstance(result, str) or not result.strip():
@@ -99,8 +113,10 @@ class ClaudeConsole:
             name = event.get("tool_name", self.tools.get(event.get("tool_use_id"), "tool"))
             elapsed = event.get("elapsed_time_seconds")
             if isinstance(elapsed, (int, float)):
+                self.activity("tool_progress", None)
                 print(terminal_text(f"[Tool running] {name} | {elapsed:g}s", 300), flush=True)
         elif kind == "system" and event.get("subtype") == "status" and event.get("status"):
+            self.activity("status", None)
             print(terminal_text(f"[Claude status] {event['status']}", 300), flush=True)
 
     def check_session(self, event: dict) -> None:
@@ -115,8 +131,9 @@ class ClaudeConsole:
             self.fail("Claude exited without a final result event.")
 
 
-def run_claude(command: list[str], project: Path, environment: dict[str, str], session_id: str) -> tuple[int, ClaudeConsole]:
-    console = ClaudeConsole(session_id)
+def run_claude(command: list[str], project: Path, environment: dict[str, str], session_id: str,
+               activity: Callable[[str, str | None], None] | None = None) -> tuple[int, ClaudeConsole]:
+    console = ClaudeConsole(session_id, activity)
     with subprocess.Popen(command, cwd=project, env=environment, stdout=subprocess.PIPE) as process:
         assert process.stdout is not None
         discarding = False

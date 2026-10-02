@@ -14,10 +14,13 @@ import sys
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Callable
 
 sys.dont_write_bytecode = True
 from claude_console import run_claude
+from cmux_observer import WORKSPACE_ID_PATTERN
 from role_config import ALLOWED_ARGUMENT_PLACEHOLDERS, ROLE_REQUIREMENTS, validate_role_configuration
+from run_report import RuntimeStatus, status_path, unknown_usage
 
 
 DIRECT_ROLE_PREAMBLE = """You are already the TRIP Explorer workflow's {role} role.
@@ -111,7 +114,8 @@ def claude_command(executable: str, prompt: str, profile: dict[str, object], ses
     return command
 
 
-def run_visible(command: list[str], project: Path, environment: dict[str, str], *, codex: bool) -> tuple[int, str, str | None]:
+def run_visible(command: list[str], project: Path, environment: dict[str, str], *, codex: bool,
+                activity: Callable[[str, str | None], None] | None = None) -> tuple[int, str, str | None]:
     # Codex puts its public console/header on stderr and writes the final result separately.
     with subprocess.Popen(command, cwd=project, env=environment,
                           stdout=None if codex else subprocess.PIPE,
@@ -126,6 +130,8 @@ def run_visible(command: list[str], project: Path, environment: dict[str, str], 
         while True:
             chunk = source.read1(4096)
             text = decoder.decode(chunk, final=not chunk)
+            if text and activity:
+                activity("output", None)
             destination.write(text)
             destination.flush()
             if codex:
@@ -170,7 +176,11 @@ def main() -> int:
     parser.add_argument("--result-file", type=Path, required=True)
     parser.add_argument("--completion-file", type=Path, required=True)
     parser.add_argument("--resume-session", help="Exact retained session UUID; never a latest-session selector")
+    parser.add_argument("--notify-workspace", help="Exact cmux workspace ref or UUID for best-effort completion notification")
     args = parser.parse_args()
+
+    if args.notify_workspace and not WORKSPACE_ID_PATTERN.fullmatch(args.notify_workspace):
+        raise RuntimeError("--notify-workspace must be an exact cmux workspace ref or UUID")
 
     project = args.project.resolve(strict=True)
     git_root = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"], check=False, capture_output=True, text=True)
@@ -180,11 +190,12 @@ def main() -> int:
     prompt_file = runtime_path(args.prompt_file, runtime_root, must_exist=True)
     result_file = runtime_path(args.result_file, runtime_root, must_exist=False)
     completion_file = runtime_path(args.completion_file, runtime_root, must_exist=False)
+    activity_file = runtime_path(status_path(completion_file), runtime_root, must_exist=False)
     direct_prompt_file = runtime_path(prompt_file.with_name(prompt_file.name + ".direct"), runtime_root, must_exist=False)
-    if len({prompt_file, direct_prompt_file, result_file, completion_file}) != 4:
-        raise RuntimeError("prompt, direct prompt, result and completion paths must be distinct")
-    if result_file.exists() or completion_file.exists():
-        raise RuntimeError("result and completion paths must be unused for each invocation")
+    if len({prompt_file, direct_prompt_file, result_file, completion_file, activity_file}) != 5:
+        raise RuntimeError("prompt, direct prompt, result, completion and status paths must be distinct")
+    if result_file.exists() or completion_file.exists() or activity_file.exists():
+        raise RuntimeError("result, completion and status paths must be unused for each invocation")
     result_file.parent.mkdir(parents=True, exist_ok=True)
 
     profile, adapter = load_role(project, args.role)
@@ -226,7 +237,11 @@ def main() -> int:
     session_id_source = "cli-argument" if builtin is None and native_session_id else None
     if builtin:
         native_session_id = None
-    started = dt.datetime.now(dt.timezone.utc).isoformat()
+    tracker = RuntimeStatus(completion_file, {
+        "project": str(project), "role": args.role, "profile": profile["id"],
+        "provider": profile["provider"], "adapter": adapter["id"], "model": profile["model"],
+    }, structured_tools=builtin == "claude")
+    started = tracker.value["started_at"]
     print(f"TRIP role: {args.role} | {profile['provider']} | {profile['model']} / {profile.get('effort', 'default')} | {profile['authority']}", flush=True)
     print("Claude public activity events are displayed below." if builtin == "claude" else "The stream below is the selected provider's ordinary console output.", flush=True)
     environment = os.environ.copy()
@@ -234,16 +249,18 @@ def main() -> int:
     environment["CMUX_CODEX_HOOKS_DISABLED"] = "1"
     provider_exit_code = None
     error = None
+    usage = unknown_usage()
     try:
         if builtin == "claude":
-            provider_exit_code, console = run_claude(command, project, environment, requested_session_id)
+            provider_exit_code, console = run_claude(command, project, environment, requested_session_id, tracker.activity)
+            usage = console.usage
             native_session_id = console.session_id
             session_id_source = "stream-event" if native_session_id else None
             if console.error:
                 raise RuntimeError(console.error)
             result_file.write_text(console.result, encoding="utf-8")
         else:
-            provider_exit_code, output, observed_session_id = run_visible(command, project, environment, codex=builtin == "codex")
+            provider_exit_code, output, observed_session_id = run_visible(command, project, environment, codex=builtin == "codex", activity=tracker.activity)
         if builtin == "codex":
             native_session_id = observed_session_id
             session_id_source = "console-header" if native_session_id else None
@@ -259,7 +276,9 @@ def main() -> int:
         error = str(failure)
         print(f"error: {error}", file=sys.stderr, flush=True)
     exit_code = provider_exit_code if provider_exit_code not in (None, 0) else (1 if error else 0)
+    outcome = "completed" if exit_code == 0 else "failed"
     write_json(completion_file, {
+        **tracker.finish(outcome),
         "adapter": adapter["id"], "authority": profile["authority"], "ended_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "exit_code": exit_code, "provider_exit_code": provider_exit_code, "error": error,
         "model": profile["model"], "provider": profile["provider"], "profile": profile["id"],
@@ -268,11 +287,23 @@ def main() -> int:
         "session": profile["session"], "started_at": started,
         "native_session_id": native_session_id, "resumed": bool(resume),
         "requested_session_id": requested_session_id, "service_tier": profile.get("service_tier"),
-        "status": "completed" if exit_code == 0 else "failed",
+        "status": outcome,
         "session_id_source": session_id_source,
         "console_mode": "claude-activity" if builtin == "claude" else "provider-text",
+        "usage": usage,
     })
+    tracker.publish()
     print(f"TRIP role finished with exit code {exit_code}.", flush=True)
+    print(f"[TRIP completion] {args.role} | {outcome} | receipt: {completion_file}", flush=True)
+    if args.notify_workspace:
+        try:
+            from cmux_observer import notify_completion
+            notice = notify_completion(completion_file, args.notify_workspace)
+            delivered = notice.get("active") is True
+        except (OSError, RuntimeError, ValueError):
+            delivered = False
+        if not delivered:
+            print("[TRIP notice] Completion notification unavailable; the saved receipt remains authoritative.", file=sys.stderr, flush=True)
     return exit_code
 
 

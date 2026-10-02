@@ -18,3 +18,5 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python3 -m unittest discover -s trip-explorer-install/tests -v
       - run: python3 trip-explorer-install/scripts/validate_package.py --root trip-explorer-install
+      - run: python3 trip-explorer-install/scripts/export_bundle.py --output .local/dist/workflow.zip
+      - run: python3 trip-explorer-install/scripts/export_bundle.py --verify .local/dist/workflow.zip

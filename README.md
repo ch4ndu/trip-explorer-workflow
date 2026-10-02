@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.10.0-blue)
+![Version](https://img.shields.io/badge/version-0.11.0-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -36,6 +36,11 @@ If this is your first installation, follow these sections in order:
 
 Everything after that is reference material explaining the workflow, role
 harness, provider configuration, and upgrade process in more depth.
+
+Version 0.11.0 adds a workflow doctor, saved upgrade previews, persistent role
+activity and usage reports, an acceptance evidence checker, and offline
+distribution bundles. See [release notes](RELEASE_NOTES.md) and the
+[optional maintenance tools](#optional-maintenance-tools) for commands.
 
 ## Why this variation?
 
@@ -716,16 +721,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.9.0
+mkdir -p .local/trip-explorer/upgrade-source/0.11.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.9.0/
+      .local/trip-explorer/upgrade-source/0.11.0/
 ```
 
-Replace `0.9.0` with the version you actually downloaded. Then invoke the
+Replace `0.11.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.9.0/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -746,6 +751,152 @@ re-probed after approval.
 
 Upgrade remains read-only until the user approves the exact actions. It does
 not authorize a commit, push, tag, release, or deletion of staging.
+
+The newer package can generate a saved preview even when the installed older
+version has no preview helper. Run it from the target repository:
+
+```sh
+python3 .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --project . \
+  --candidate .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.11.0
+```
+
+Review `review.md`, `changes.diff`, and `proposal.json`. The preview saves actual
+active customization for rollback and preserves project-owned configuration
+and guidance. Its `proposed/` tree contains unambiguous changes only; conflicting
+files need manager reconciliation. Before activating an unchanged,
+conflict-free proposal after approval, run:
+
+```sh
+python3 .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.11.0/proposal.json
+```
+
+Source, configuration, candidate, or preview edits invalidate the saved
+proposal. The helper does not apply upgrades or approve conflict resolutions.
+Record any manually reconciled candidate as a separate exact diff and hash
+inventory, as described by the upgrade skill. Stop active role work before an
+approved activation; existing projects do not update automatically.
+
+### Offline versioned bundles
+
+Maintainers can create one complete portable ZIP from this repository:
+
+```sh
+python3 trip-explorer-install/scripts/export_bundle.py \
+  --output .local/dist/trip-explorer-workflow-0.11.0.zip
+python3 trip-explorer-install/scripts/export_bundle.py \
+  --verify .local/dist/trip-explorer-workflow-0.11.0.zip
+```
+
+The output path must be unused. The bundle includes the installer, all runtime
+helpers and tests, templates, references, README, both version files, and release
+notes. It excludes Git metadata, local state, caches, and unrelated files. A
+manifest records each file's SHA-256 and the source commit/dirty state; the
+adjacent `.zip.sha256` identifies the archive. An export of uncommitted changes
+is explicitly marked dirty and is a candidate snapshot, not a published release.
+Checksums establish integrity, not publisher authenticity.
+
+Extract into a fresh staging directory. In an existing target project, use
+`.local/trip-explorer/upgrade-source/0.11.0/`, then give the extracted
+`trip-explorer-workflow-0.11.0/trip-explorer-install` directory to the installed
+upgrade skill. A fresh project follows the normal install skill. Preserve the
+entire extracted root when running package validation, since it checks both
+version files. Exporting never downloads, publishes, installs, or upgrades it.
+
+## Optional maintenance tools
+
+These installed commands require Python 3.9 or later. They also work directly
+from a newer package's `scripts/` directory when diagnosing an older project.
+They are optional evidence tools; the host manager still owns decisions.
+
+### Diagnose an installation
+
+```sh
+python3 .agents/trip-explorer/bin/workflow_doctor.py --project .
+python3 .agents/trip-explorer/bin/workflow_doctor.py --project . --json
+```
+
+The doctor reports missing files, corrupt bases/runtime files, exact role
+configuration errors, and changed CLI/preflight identity with concrete next
+actions. Expected skill customization is informational. It honors manifest
+`skills_root`, defaulting to `.agents/skills` for older installations.
+Configured guidance may contain project-relative files or directories; links
+and special files within those paths are rejected consistently. Upgrade
+previews preserve and hash directory guidance recursively.
+
+Built-in CLI checks resolve the executable and run a bounded `--version`; they
+do not invoke a model. Preflight receipts can bind `cli_executable`,
+`cli_version`, and `adapter_sha256`. Record the executable's absolute realpath
+after excluding cmux shims/wrappers, rather than its PATH symlink. Hash the
+adapter object value, without its ID wrapper, as UTF-8 sorted compact JSON with
+ASCII escaping and no trailing newline. The init skill provides a
+[runnable identity recipe](trip-explorer-install/assets/templates/trip-explorer-init/SKILL.md)
+using the same helpers as the doctor; equivalent local tools can produce these
+canonical forms without requiring Python. Older missing or alias-only evidence is
+**unverified**, not a successful new preflight. Native-agent identity remains
+host-managed, and custom CLIs are not executed for an assumed version flag.
+Exit codes are `0` healthy, `1` errors, and `2` unverified evidence. The doctor
+does not repair or rewrite project state.
+
+### Inspect saved runs and usage
+
+```sh
+python3 .agents/trip-explorer/bin/run_report.py --project .
+python3 .agents/trip-explorer/bin/run_report.py --project . --format json
+```
+
+The CLI runner writes `<completion-file>.status.json` atomically at launch and
+as public activity arrives. It records invocation identity, first/last activity,
+duration, and tool counts where exposed. It does not archive prompts, raw
+events, tool arguments, tool output, or private reasoning. The clean final
+answer remains in the result file. A matching final receipt determines success
+or failure; missing or mismatched completion evidence is **unknown**, never
+permission to retry.
+
+cmux launches pass the exact workspace to the runner. After saving the receipt,
+the runner attempts one local completion notice in that workspace. Direct
+invocations can opt in with `--notify-workspace workspace:7` (use the actual
+workspace ref or UUID). A `.notice.json` companion records submitted,
+unavailable, or ambiguous delivery. Notification failure does not change the
+role outcome and is not automatically retried. This notice does not wake a
+manager agent or declare the workflow complete.
+
+Observer launches require an exact `workspace:N` reference or canonical UUID
+before delivering any role command, using the same validation as the runner.
+
+Usage reports group runs by role, profile, and provider and show measured time,
+failures, activity, and numeric provider metrics with coverage. Claude session
+cost/per-model totals are cumulative on resume; the report counts one compatible
+latest snapshot per native session. Invocation main-loop tokens are shown
+separately. Missing metrics remain unknown, and cross-role sessions or regressing
+totals are excluded from cumulative attribution. Cost is a provider estimate,
+not a billing record. See [Claude's usage accounting documentation](https://code.claude.com/docs/en/agent-sdk/cost-tracking).
+
+Codex/custom usage is currently unknown. Parallel role durations overlap and do
+not represent total workflow wall time. Explorer value and avoided work remain
+manager-recorded evidence in the existing ledger; the helper does not infer
+them from tokens or tool counts.
+
+### Check acceptance evidence
+
+```sh
+python3 .agents/trip-explorer/bin/check_evidence.py \
+  --project . --ledger .local/trip-explorer/task/evidence.json --json
+```
+
+Export the current task's acceptance matrix and verification receipts using the
+[documented evidence format](trip-explorer-install/assets/templates/trip-explorer-workflow/references/evidence-format.md).
+The checker reports requested outcomes lacking current outcome evidence,
+stale scoped hashes, missing artifacts, unresolved findings, and unaccepted
+manual/device gaps. Generic build/test success cannot satisfy an outcome row.
+Repeated broad checks on unchanged inputs need an invalidation explanation or
+produce a warning. Accepted deferrals remain visible.
+
+Exit `0` means the recorded structure and evidence are consistent; exit `1`
+means errors or unaccepted gaps. It never executes recorded commands, proves
+semantic correctness, accepts a deferral, or declares completion.
 
 ## Optional Python helpers and cmux visibility
 
@@ -813,6 +964,10 @@ preservation, adapter safety, exact model/effort/tier command construction,
 fresh and retained sessions, read-only tool restrictions, live output forwarding,
 clean result capture, completion failures, cmux resume delivery, installed state
 validation, partial-install rejection, and non-destructive upgrade staging.
+Maintenance coverage includes CLI identity drift, alternate skill roots,
+three-way preview preservation/conflicts/drift, receipt-bound notices, durable
+activity, cumulative usage accounting, evidence freshness/coverage, and offline
+bundle extraction followed by a complete installation.
 
 ## Project status
 

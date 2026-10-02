@@ -74,6 +74,32 @@ class ClaudeConsoleTest(unittest.TestCase):
         self.assertEqual(terminal_text("\x1b[31mred\x1b[0m\x00\x1b]0;title\x07"), "red")
         self.assertEqual(terminal_text("abcdef", 3), "abc\n[output truncated]")
 
+    def test_result_usage_is_numeric_allowlisted_and_never_added_to_final_answer(self) -> None:
+        result = self.result(total_cost_usd=0.25, modelUsage={"model": {"inputTokens": 5, "outputTokens": 8}},
+                             usage={"input_tokens": 3, "output_tokens": 8, "metadata": "PRIVATE"})
+        console, output = self.feed([result])
+        self.assertEqual(console.result, "FINAL")
+        self.assertEqual(output.strip(), "FINAL")
+        self.assertEqual(console.usage["estimated_cost_usd"], 0.25)
+        self.assertEqual(console.usage["scope"], "session-cumulative")
+        self.assertEqual(console.usage["tokens"], {"input_tokens": 5, "output_tokens": 8})
+        self.assertNotIn("PRIVATE", json.dumps(console.usage))
+        result["session_id"] = "wrong"
+        console, _ = self.feed([result])
+        self.assertFalse(console.usage["available"])
+
+    def test_failed_result_can_report_usage_but_crash_and_duplicate_are_unknown(self) -> None:
+        result = self.result(total_cost_usd=0.3)
+        result.update(is_error=True, subtype="error_max_turns")
+        console, _ = self.feed([result])
+        self.assertIsNotNone(console.error)
+        self.assertEqual(console.usage["estimated_cost_usd"], 0.3)
+        result["subtype"] = "error_during_execution"
+        console, _ = self.feed([result])
+        self.assertFalse(console.usage["available"])
+        console, _ = self.feed([self.result(total_cost_usd=0.3), self.result(total_cost_usd=0.3)])
+        self.assertFalse(console.usage["available"])
+
 
 if __name__ == "__main__":
     unittest.main()

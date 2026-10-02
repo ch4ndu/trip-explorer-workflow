@@ -44,6 +44,13 @@ primary user flow and accepts only a completed config, adapter definition, and
 successful preflight receipt set; it does not choose roles. A target without
 Python uses the copied agent-native init and upgrade skills.
 
+`runtime-files.json` lists the complete installed runtime; keep it together with
+the templates. Optional `workflow_doctor.py`, `upgrade_preview.py`,
+`run_report.py`, and `check_evidence.py` provide diagnostics, saved proposals,
+activity/usage reports, and evidence consistency checks. They do not grant
+approval or replace the manager's verdict. Maintainers can distribute the
+complete source with `scripts/export_bundle.py --output <unused-path>.zip`.
+
 Before distributing this package, run its focused tests, package validator, and
 frontmatter validation for all three copied skills. Verify request-level
 installation and upgrade paths separately from helper syntax/tests.

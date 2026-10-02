@@ -50,6 +50,9 @@ verification commands, documentation no-change text, and `cmux` mode. Commands
 must come from repository evidence or user input; never invent them. An empty
 verification matrix is allowed but blocks verified-complete implementation
 claims where no applicable evidence exists.
+Guidance accepts existing project-relative regular files or directories. Reject
+symlinks and special files, including within guidance directories; preserve the
+selected paths during upgrades and snapshot directory contents recursively.
 
 ## Delegated role selection
 
@@ -115,6 +118,45 @@ Normalize successful evidence in `preflight.json`: result, nonce match,
 profile ids, adapter, provider, model, model evidence, effort, service tier when
 selected, authority, and session. Built-in Claude profiles cannot select a
 service tier. Do not store raw logs, hidden reasoning, environment dumps, or secrets.
+For CLI profiles, also record `cli_executable` as the absolute **realpath** of
+the chosen executable after excluding cmux shims/wrappers and resolving every
+symlink; the selected PATH alias is insufficient. Record `cli_version` as the
+semantic version and `adapter_sha256` as SHA-256 of the exact adapter object
+at `adapters[adapter_id]`, without its ID-keyed wrapper. Hash UTF-8 bytes of JSON
+with sorted keys, compact separators `(',', ':')`, and ASCII escaping
+(`ensure_ascii=True`), with **no trailing newline**. These identify the proven
+runtime for later doctor checks; missing or alias-only older evidence remains
+unverified and requires canonical identity at the next affected preflight.
+
+When Python is available, this optional snippet uses the staged package's
+published helpers for builtin CLI identity. Replace the package path, adapter
+file, and adapter ID; run it from the same working directory and PATH as the
+role launcher. It runs only bounded `--version`, never a model probe:
+
+```sh
+python3 - /path/to/trip-explorer-install/scripts /path/to/adapters.json codex-cli "$PWD" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from workflow_doctor import adapter_fingerprint, cli_version, resolve_executable
+
+adapter = json.loads(Path(sys.argv[2]).read_text())["adapters"][sys.argv[3]]
+if adapter.get("kind") != "builtin-cli" or adapter.get("builtin") not in ("codex", "claude"):
+    raise SystemExit("Use the custom adapter's documented safe identity check instead.")
+project = Path(sys.argv[4]).resolve(strict=True)
+executable = resolve_executable(adapter["executable"], project)
+print(json.dumps({"cli_executable": executable,
+                  "cli_version": cli_version(executable, project),
+                  "adapter_sha256": adapter_fingerprint(adapter)}, sort_keys=True))
+PY
+```
+
+Without Python, record these same canonical forms using equivalent local tools;
+Python remains optional. Identity collection does not replace the required live
+model, authority, and session qualification above.
 Any failure blocks installation. Let the user correct, retry, choose another
 profile, or abort; never substitute automatically.
 
@@ -129,7 +171,9 @@ approval. Then:
    rewriting its provider-neutral content.
 3. Create `.agents/trip-explorer/config.json`, `adapters.json`,
    `preflight.json`, `manifest.json`, and an unchanged versioned base snapshot.
-4. Copy optional runtime helpers beneath `.agents/trip-explorer/bin/`.
+   Record the chosen project-relative skill directory as manifest `skills_root`.
+4. Copy every helper named by package `runtime-files.json` beneath
+   `.agents/trip-explorer/bin/`; record their hashes and the unchanged base.
 5. Add `/.local/trip-explorer/` to the repository-local Git exclude file only
    when not already ignored, then verify with `git check-ignore`.
 6. Preserve `AGENTS.md`, config, adapters, and preflight as project-owned state.
