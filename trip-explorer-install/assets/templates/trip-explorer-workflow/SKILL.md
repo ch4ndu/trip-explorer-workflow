@@ -25,12 +25,10 @@ When cmux is active and the selected profile uses a CLI adapter, run roles throu
 `.agents/trip-explorer/bin/cmux_observer.py launch`; do not also spawn hidden
 duplicates. Invoke native-agent profiles through the host's configured native
 agent mechanism. Without cmux, invoke CLI profiles through the installed runner.
-Never launch a workflow role through `TRIP-*`,
-`codex-*`, or another orchestration skill/script:
-that hides the role's normal console and can recursively create another worker.
-Every role prompt must say
-that it is already the assigned role and must perform the work directly without
-delegating or launching another Codex/agent process.
+Never launch a workflow role through `TRIP-*`, `codex-*`, or another orchestration
+skill/script: that hides its console and can recursively create another worker.
+Every role prompt must say it is already the assigned role and must work directly
+without delegating or launching another Codex/agent process.
 
 ## Entry and authority
 
@@ -76,12 +74,13 @@ generators, and delegated writes. Never inspect while a writer is active.
 
 ## Identity and accounting
 
-Native-agent delivery mechanics apply only to configured native profiles. In
-cmux, preserve the same logical roles, generations, counters, findings, and
-full handoffs. A terminal invocation is delivered when its process starts; its
-completion receipt and final response determine success or ambiguity. Reuse a
-role pane after its process exits. Use a fresh ordinary-console invocation with
-the complete preserved handoff when session resume would require JSON mode.
+Native-agent delivery applies only to native profiles. Preserve logical roles,
+generations, counters, findings, and full handoffs in cmux. Process start means
+delivery; receipt and final response determine success or ambiguity. After exit,
+resume built-in CLIs with `--resume-session <UUID>` from the same role/profile/lane's
+receipt through the runner or `cmux_observer.py launch`. Never select the latest
+session or resume fresh verifiers. Use distinct result/completion paths per call
+and record native IDs separately from logical identity.
 
 Normalize one workflow base, role labels, and optional lane labels to lowercase
 `[a-z0-9_]+`. Name roles `<base>_<role>[_<lane>]_g<generation>`, omitting the
@@ -167,11 +166,11 @@ neither invocation signal is present.
 
 Use one cmux workspace with the manager pane plus one unfocused plain terminal
 pane per active role. Launch each role through `cmux_observer.py launch`, which
-runs `cmux_role_runner.py` and the selected provider's ordinary console mode.
-Do not pass `--json`, replace the stream with summaries, or inject extra Git
-status/diff commands. The visible stream is the selected provider's public
-console output, including the tool activity and file operations that provider
-exposes. The runner may add only a short role/pin header and completion line.
+runs `cmux_role_runner.py`. Codex retains the selected provider's ordinary console.
+Claude uses `--output-format stream-json --verbose` with `claude_console.py` to
+display public text/tool events as they arrive; save only its final result text.
+Never display/store private reasoning or replace events with generated summaries.
+Do not inject extra Git status/diff commands or launch a second display agent.
 
 Keep user interaction and authority decisions in the manager pane. Role panes
 are passive observation surfaces by convention; do not add input locks, key
@@ -181,8 +180,9 @@ completed panes and their scrollback open for inspection.
 
 Store each role prompt, final response, and completion receipt under the active
 ignored `.local/trip-explorer/<context_id>/` runtime. The receipt is only an
-exit/result pointer, not a second console stream. Poll it only at the bounded
-cadence needed for manager updates. Reuse a role pane only after its prior
+exit/result/session pointer, not a second console stream. Nonzero exit, missing
+result, or session mismatch is failure/ambiguity, never approval or automatic retry.
+Poll only as needed for manager updates. Reuse a role pane only after its prior
 process exits, and always reuse it through `cmux_observer.py launch --surface`.
 Never send prompt, correction, stop, or follow-up prose directly to the pane:
 after the Codex process exits, the shell would execute that prose as commands.

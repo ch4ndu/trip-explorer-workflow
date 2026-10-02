@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Run one configured TRIP role with its provider's ordinary console output."""
+"""Run one configured TRIP role with visible provider activity."""
 
 from __future__ import annotations
 
 import argparse
+import codecs
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+from claude_console import run_claude
 from role_config import ALLOWED_ARGUMENT_PLACEHOLDERS, ROLE_REQUIREMENTS, validate_role_configuration
 
 
@@ -70,27 +75,71 @@ def load_role(project: Path, role: str) -> tuple[dict[str, object], dict[str, ob
     return profile, adapter
 
 
-def codex_command(executable: str, project: Path, prompt: str, result: Path, profile: dict[str, object]) -> list[str]:
-    command = [executable, "exec", "--skip-git-repo-check", "--sandbox", str(profile["authority"]), "--color", "always", "--model", str(profile["model"])]
+def codex_command(executable: str, project: Path, prompt: str, result: Path, profile: dict[str, object], resume: str | None = None) -> list[str]:
+    command = [executable, "exec"]
+    if resume:
+        command.extend(("resume", "-c", "sandbox_mode=" + json.dumps(profile["authority"])))
+    else:
+        command.extend(("--sandbox", str(profile["authority"]), "--color", "always", "--cd", str(project)))
+    command.extend(("--skip-git-repo-check", "--model", str(profile["model"]), "-c", 'approval_policy="never"'))
     if profile.get("effort"):
-        command.extend(("-c", f'model_reasoning_effort="{profile["effort"]}"'))
+        command.extend(("-c", "model_reasoning_effort=" + json.dumps(profile["effort"])))
     if profile.get("service_tier"):
-        command.extend(("-c", f'service_tier="{profile["service_tier"]}"'))
-    command.extend(("--output-last-message", str(result), "--cd", str(project), prompt))
+        command.extend(("-c", "service_tier=" + json.dumps(profile["service_tier"])))
+    if profile["session"] == "fresh":
+        command.append("--ephemeral")
+    command.extend(("--output-last-message", str(result)))
+    if resume:
+        command.append(resume)
+    command.append(prompt)
     return command
 
 
-def claude_command(executable: str, prompt: str, profile: dict[str, object]) -> list[str]:
+def claude_command(executable: str, prompt: str, profile: dict[str, object], session_id: str, resume: bool = False) -> list[str]:
     allowed = ["Read", "Grep", "Glob", "Bash"]
     command = [executable, "--disable-slash-commands", "--model", str(profile["model"])]
     if profile.get("effort"):
         command.extend(("--effort", str(profile["effort"])))
     if profile["authority"] == "read-only":
-        command.extend(("--safe-mode", "--permission-mode", "dontAsk", "--allowedTools", *allowed, "--disallowedTools", "Edit", "Write", "NotebookEdit"))
+        command.extend(("--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--allowedTools", "Read,Grep,Glob"))
     else:
         command.extend(("--permission-mode", "dontAsk", "--allowedTools", *allowed, "Edit", "Write"))
-    command.extend(("--output-format", "text", "--no-session-persistence", "-p", prompt))
+    command.extend(("--resume" if resume else "--session-id", session_id))
+    if profile["session"] == "fresh":
+        command.append("--no-session-persistence")
+    command.extend(("--output-format", "stream-json", "--verbose", "-p", prompt))
     return command
+
+
+def run_visible(command: list[str], project: Path, environment: dict[str, str], *, codex: bool) -> tuple[int, str, str | None]:
+    # Codex puts its public console/header on stderr and writes the final result separately.
+    with subprocess.Popen(command, cwd=project, env=environment,
+                          stdout=None if codex else subprocess.PIPE,
+                          stderr=subprocess.PIPE if codex else None) as process:
+        source = process.stderr if codex else process.stdout
+        destination = sys.stderr if codex else sys.stdout
+        assert source is not None
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        output: list[str] = []
+        header = ""
+        session_id = None
+        while True:
+            chunk = source.read1(4096)
+            text = decoder.decode(chunk, final=not chunk)
+            destination.write(text)
+            destination.flush()
+            if codex:
+                if len(header) < 16384 and session_id is None:
+                    header += text[:16384 - len(header)]
+                    plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", header)
+                    match = re.search(r"(?m)^session id:\s*([0-9a-fA-F-]{36})\s*$", plain)
+                    if match:
+                        session_id = str(uuid.UUID(match.group(1)))
+            else:
+                output.append(text)
+            if not chunk:
+                break
+        return process.wait(), "".join(output), session_id
 
 
 def custom_command(executable: str, adapter: dict[str, object], profile: dict[str, object], project: Path, prompt_file: Path, result_file: Path, completion_file: Path) -> list[str]:
@@ -120,6 +169,7 @@ def main() -> int:
     parser.add_argument("--prompt-file", type=Path, required=True)
     parser.add_argument("--result-file", type=Path, required=True)
     parser.add_argument("--completion-file", type=Path, required=True)
+    parser.add_argument("--resume-session", help="Exact retained session UUID; never a latest-session selector")
     args = parser.parse_args()
 
     project = args.project.resolve(strict=True)
@@ -130,24 +180,36 @@ def main() -> int:
     prompt_file = runtime_path(args.prompt_file, runtime_root, must_exist=True)
     result_file = runtime_path(args.result_file, runtime_root, must_exist=False)
     completion_file = runtime_path(args.completion_file, runtime_root, must_exist=False)
+    direct_prompt_file = runtime_path(prompt_file.with_name(prompt_file.name + ".direct"), runtime_root, must_exist=False)
+    if len({prompt_file, direct_prompt_file, result_file, completion_file}) != 4:
+        raise RuntimeError("prompt, direct prompt, result and completion paths must be distinct")
+    if result_file.exists() or completion_file.exists():
+        raise RuntimeError("result and completion paths must be unused for each invocation")
     result_file.parent.mkdir(parents=True, exist_ok=True)
 
     profile, adapter = load_role(project, args.role)
+    resume = str(uuid.UUID(args.resume_session)) if args.resume_session else None
+    if resume and profile["session"] != "retained":
+        raise RuntimeError("fresh roles cannot resume a session")
     if adapter["kind"] == "native-agent":
         raise RuntimeError("native-agent profiles must be invoked by the active host manager, not the CLI runner")
     executable = resolve_executable(str(adapter["executable"]))
     prompt = DIRECT_ROLE_PREAMBLE.format(role=args.role, authority=profile["authority"], session=profile["session"]).rstrip()
     prompt += "\n\n" + prompt_file.read_text(encoding="utf-8")
-    direct_prompt_file = prompt_file.with_name(prompt_file.name + ".direct")
     direct_prompt_file.write_text(prompt, encoding="utf-8")
-    builtin = adapter.get("builtin")
+    builtin = adapter.get("builtin") if adapter["kind"] == "builtin-cli" else None
+    native_session_id = resume
     if adapter["kind"] == "builtin-cli" and builtin == "codex":
-        command = codex_command(executable, project, prompt, result_file, profile)
-        capture = False
+        command = codex_command(executable, project, prompt, result_file, profile, resume)
     elif adapter["kind"] == "builtin-cli" and builtin == "claude":
-        command = claude_command(executable, prompt, profile)
-        capture = True
+        native_session_id = resume or str(uuid.uuid4())
+        command = claude_command(executable, prompt, profile, native_session_id, bool(resume))
     elif adapter["kind"] == "custom-cli":
+        if resume:
+            arguments = adapter.get("invocation", {}).get("arguments", [])
+            if not any("{session_id}" in argument for argument in arguments):
+                raise RuntimeError("custom adapter cannot resume without a {session_id} argument")
+            profile["session_id"] = resume
         command = custom_command(
             executable,
             adapter,
@@ -157,34 +219,61 @@ def main() -> int:
             result_file,
             completion_file,
         )
-        capture = True
     else:
         raise RuntimeError(f"unsupported CLI adapter: {adapter['id']}")
 
+    requested_session_id = native_session_id
+    session_id_source = "cli-argument" if builtin is None and native_session_id else None
+    if builtin:
+        native_session_id = None
     started = dt.datetime.now(dt.timezone.utc).isoformat()
     print(f"TRIP role: {args.role} | {profile['provider']} | {profile['model']} / {profile.get('effort', 'default')} | {profile['authority']}", flush=True)
-    print("The stream below is the selected provider's ordinary console output.", flush=True)
+    print("Claude public activity events are displayed below." if builtin == "claude" else "The stream below is the selected provider's ordinary console output.", flush=True)
     environment = os.environ.copy()
     environment.pop("NO_COLOR", None)
     environment["CMUX_CODEX_HOOKS_DISABLED"] = "1"
-    if capture:
-        completed = subprocess.run(command, cwd=project, env=environment, check=False, capture_output=True, text=True)
-        if not result_file.exists():
-            result_file.write_text(completed.stdout, encoding="utf-8")
-        if completed.stdout:
-            print(completed.stdout, end="" if completed.stdout.endswith("\n") else "\n", flush=True)
-        if completed.stderr:
-            print(completed.stderr, file=sys.stderr, end="" if completed.stderr.endswith("\n") else "\n", flush=True)
-    else:
-        completed = subprocess.run(command, cwd=project, env=environment, check=False)
+    provider_exit_code = None
+    error = None
+    try:
+        if builtin == "claude":
+            provider_exit_code, console = run_claude(command, project, environment, requested_session_id)
+            native_session_id = console.session_id
+            session_id_source = "stream-event" if native_session_id else None
+            if console.error:
+                raise RuntimeError(console.error)
+            result_file.write_text(console.result, encoding="utf-8")
+        else:
+            provider_exit_code, output, observed_session_id = run_visible(command, project, environment, codex=builtin == "codex")
+        if builtin == "codex":
+            native_session_id = observed_session_id
+            session_id_source = "console-header" if native_session_id else None
+            if resume and observed_session_id != resume:
+                raise RuntimeError("Codex console session ID does not match the requested resume session")
+            if profile["session"] == "retained" and not observed_session_id:
+                raise RuntimeError("Codex console did not expose a retained session ID; do not guess or retry")
+        elif builtin != "claude" and not result_file.exists():
+            result_file.write_text(output, encoding="utf-8")
+        if provider_exit_code == 0 and (not result_file.is_file() or not result_file.read_text(encoding="utf-8").strip()):
+            raise RuntimeError("provider exited successfully without a nonempty final result")
+    except (OSError, RuntimeError, ValueError) as failure:
+        error = str(failure)
+        print(f"error: {error}", file=sys.stderr, flush=True)
+    exit_code = provider_exit_code if provider_exit_code not in (None, 0) else (1 if error else 0)
     write_json(completion_file, {
         "adapter": adapter["id"], "authority": profile["authority"], "ended_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "exit_code": completed.returncode, "model": profile["model"], "provider": profile["provider"],
+        "exit_code": exit_code, "provider_exit_code": provider_exit_code, "error": error,
+        "model": profile["model"], "provider": profile["provider"], "profile": profile["id"],
+        "project": str(project),
         "reasoning_effort": profile.get("effort"), "result_file": str(result_file), "role": args.role,
         "session": profile["session"], "started_at": started,
+        "native_session_id": native_session_id, "resumed": bool(resume),
+        "requested_session_id": requested_session_id, "service_tier": profile.get("service_tier"),
+        "status": "completed" if exit_code == 0 else "failed",
+        "session_id_source": session_id_source,
+        "console_mode": "claude-activity" if builtin == "claude" else "provider-text",
     })
-    print(f"TRIP role finished with exit code {completed.returncode}.", flush=True)
-    return completed.returncode
+    print(f"TRIP role finished with exit code {exit_code}.", flush=True)
+    return exit_code
 
 
 if __name__ == "__main__":

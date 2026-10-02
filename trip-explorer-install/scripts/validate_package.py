@@ -13,6 +13,7 @@ from pathlib import Path
 REQUIRED = (
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
     "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/install.py", "scripts/role_config.py", "scripts/validate_installed.py",
+    "scripts/claude_console.py",
     "assets/templates/trip-explorer-init/SKILL.md", "assets/templates/trip-explorer-init/agents/openai.yaml",
     "assets/templates/trip-explorer-upgrade/SKILL.md", "assets/templates/trip-explorer-upgrade/agents/openai.yaml",
     "assets/templates/trip-explorer-workflow/SKILL.md",
@@ -90,7 +91,8 @@ def main() -> int:
             "cmux_observer.py",
             "cmux_role_runner.py",
             "selected provider's ordinary console",
-            "`--json`",
+            "`--output-format stream-json --verbose`",
+            "`claude_console.py`",
             "Never launch a workflow role through `TRIP-*`",
             "Never send prompt, correction, stop, or follow-up prose directly",
             "never call `cmux markdown` or `cmux diff`",

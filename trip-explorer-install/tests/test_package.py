@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -13,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from role_config import validate_role_configuration
+from cmux_role_runner import claude_command, codex_command
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -223,7 +227,7 @@ class PackageTest(unittest.TestCase):
             prompt.write_text("Implement the bounded change.\n")
             log = root / "args.json"
             fake = root / "codex"
-            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('done\\n')\n")
+            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\nprint('session id: 11111111-1111-4111-8111-111111111111', file=sys.stderr)\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('done\\n')\n")
             fake.chmod(0o755)
             env = os.environ.copy(); env["PATH"] = str(root) + os.pathsep + env["PATH"]; env["ARGS"] = str(log)
             run = command(str(SCRIPTS / "cmux_role_runner.py"), "--role", "implementer", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt), env=env)
@@ -232,6 +236,8 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(args[args.index("--model") + 1], "gpt-writer")
             self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
             self.assertEqual(json.loads(receipt.read_text())["adapter"], "codex-cli")
+            self.assertEqual(json.loads(receipt.read_text())["native_session_id"], "11111111-1111-4111-8111-111111111111")
+            self.assertEqual(result.read_text(), "done\n")
 
     def test_claude_runner_uses_selected_fresh_final_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -245,7 +251,7 @@ class PackageTest(unittest.TestCase):
             prompt.write_text("Verify the frozen candidate.\n")
             log = root / "args.json"
             fake = root / "claude"
-            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(sys.argv[1:]))\nprint('APPROVED')\n")
+            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\nprint(json.dumps(dict(type='result', subtype='success', is_error=False, session_id=a[a.index('--session-id')+1], result='APPROVED\\n')))\n")
             fake.chmod(0o755)
             env = os.environ.copy(); env["PATH"] = str(root) + os.pathsep + env["PATH"]; env["ARGS"] = str(log)
             run = command(str(SCRIPTS / "cmux_role_runner.py"), "--role", "final_verifier", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt), env=env)
@@ -253,8 +259,203 @@ class PackageTest(unittest.TestCase):
             args = json.loads(log.read_text())
             self.assertEqual(args[args.index("--model") + 1], "verifier")
             self.assertIn("--safe-mode", args)
+            self.assertIn("--restricted", args)
+            self.assertIn("--strict-mcp-config", args)
+            self.assertEqual(args[args.index("--tools") + 1], "Read,Grep,Glob")
+            self.assertNotIn("Bash", args)
+            self.assertIn("--no-session-persistence", args)
             self.assertNotIn("--resume", args)
             self.assertEqual(json.loads(receipt.read_text())["session"], "fresh")
+            self.assertEqual(json.loads(receipt.read_text())["native_session_id"], args[args.index("--session-id") + 1])
+            self.assertEqual(result.read_text(), "APPROVED\n")
+
+    def runner_fixture(self, root: Path, provider: str, body: str, *, role: str | None = None) -> tuple[list[str], dict[str, str], Path, Path]:
+        project = self.project(root)
+        self.installed_role_state(project, self.role_files(root))
+        runtime = project / ".local/trip-explorer/test"
+        runtime.mkdir(parents=True)
+        prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
+        prompt.write_text("Perform the assigned role.")
+        fake = root / provider
+        helpers = ""
+        if provider == "claude":
+            helpers = "session=a[a.index('--resume' if '--resume' in a else '--session-id')+1]\ndef emit(event):\n print(json.dumps(event), flush=True)\ndef final(text):\n emit(dict(type='result', subtype='success', is_error=False, session_id=session, result=text))\n"
+        fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\n" + helpers + body)
+        fake.chmod(0o755)
+        env = os.environ.copy()
+        env.update(PATH=str(root) + os.pathsep + env["PATH"], ARGS=str(root / "args.json"))
+        arguments = [str(SCRIPTS / "cmux_role_runner.py"), "--role", role or ("implementer" if provider == "codex" else "code_reviewer"), "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt)]
+        return arguments, env, result, receipt
+
+    def test_builtin_commands_preserve_exact_profile_and_session_policy(self) -> None:
+        session = "11111111-1111-4111-8111-111111111111"
+        for authority in ("read-only", "workspace-write"):
+            for fresh in (False, True):
+                profile = {"model": "exact-model", "effort": "xhigh", "authority": authority, "session": "fresh" if fresh else "retained", "service_tier": "priority"}
+                for resume in (None, session) if not fresh else (None,):
+                    with self.subTest(authority=authority, fresh=fresh, resume=resume):
+                        args = codex_command("codex", Path("/project"), "prompt", Path("/result"), profile, resume)
+                        self.assertIn('model_reasoning_effort="xhigh"', args)
+                        self.assertIn('service_tier="priority"', args)
+                        self.assertIn('approval_policy="never"', args)
+                        self.assertEqual(args[args.index("--model") + 1], "exact-model")
+                        self.assertEqual("--ephemeral" in args, fresh)
+                        if resume:
+                            self.assertEqual(args[1:3], ["exec", "resume"])
+                            self.assertEqual(args[-2:], [session, "prompt"])
+                            self.assertIn('sandbox_mode=' + json.dumps(authority), args)
+                            for unsupported in ("--sandbox", "--color", "--cd", "--last", "--all"):
+                                self.assertNotIn(unsupported, args)
+                        else:
+                            self.assertEqual(args[args.index("--sandbox") + 1], authority)
+                        claude_profile = dict(profile)
+                        claude_profile.pop("service_tier")
+                        args = claude_command("claude", "prompt", claude_profile, session, bool(resume))
+                        self.assertEqual(args[args.index("--model") + 1], "exact-model")
+                        self.assertEqual(args[args.index("--effort") + 1], "xhigh")
+                        self.assertEqual(args[args.index("--resume" if resume else "--session-id") + 1], session)
+                        self.assertEqual("--no-session-persistence" in args, fresh)
+                        self.assertEqual(args[args.index("--output-format") + 1], "stream-json")
+                        self.assertIn("--verbose", args)
+                        self.assertNotIn("--fallback-model", args)
+                        if authority == "read-only":
+                            for flag in ("--safe-mode", "--restricted", "--strict-mcp-config"):
+                                self.assertIn(flag, args)
+                            self.assertEqual(args[args.index("--tools") + 1], "Read,Grep,Glob")
+                            self.assertEqual(args[args.index("--permission-prompts") + 1], "none")
+                        else:
+                            self.assertIn("Bash", args)
+                            self.assertIn("Write", args)
+
+    def test_retained_builtin_resumes_record_exact_identity(self) -> None:
+        session = "11111111-1111-4111-8111-111111111111"
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                body = "print('diagnostic', file=sys.stderr)\n"
+                if provider == "codex":
+                    body += f"print('\\x1b[1msession id:\\x1b[0m {session}', file=sys.stderr)\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL\\n')\n"
+                else:
+                    body += "final('FINAL\\n')\n"
+                args, env, result, receipt = self.runner_fixture(root, provider, body)
+                run = command(*args, "--resume-session", session, env=env)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(result.read_text(), "FINAL\n")
+                value = json.loads(receipt.read_text())
+                self.assertEqual(value["native_session_id"], session)
+                self.assertEqual(value["requested_session_id"], session)
+                self.assertTrue(value["resumed"])
+                self.assertEqual(value["provider_exit_code"], 0)
+                self.assertEqual(value["status"], "completed")
+                self.assertLessEqual(value["started_at"], value["ended_at"])
+                self.assertIn("diagnostic", run.stderr)
+                delivered = json.loads((root / "args.json").read_text())
+                self.assertNotIn("--no-session-persistence", delivered)
+                self.assertNotIn("--last", delivered)
+
+    def test_runner_rejects_fresh_resume_invalid_ids_and_reused_artifacts_before_launch(self) -> None:
+        for scenario in ("fresh", "invalid", "stale-result", "stale-receipt", "alias"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                args, env, result, receipt = self.runner_fixture(root, "claude", "print('FINAL')\n", role="final_verifier" if scenario == "fresh" else "code_reviewer")
+                if scenario in ("fresh", "invalid"):
+                    args += ["--resume-session", "11111111-1111-4111-8111-111111111111" if scenario == "fresh" else "--last"]
+                elif scenario == "alias":
+                    args[args.index("--completion-file") + 1] = str(result)
+                else:
+                    (result if scenario == "stale-result" else receipt).write_text("existing evidence")
+                run = command(*args, env=env)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertFalse((root / "args.json").exists())
+                if scenario.startswith("stale"):
+                    self.assertEqual((result if scenario == "stale-result" else receipt).read_text(), "existing evidence")
+
+    def test_runner_records_provider_failure_empty_result_and_session_mismatch(self) -> None:
+        cases = [
+            ("claude", "print('diagnostic', file=sys.stderr)\nsys.exit(7)\n", [], 7),
+            ("claude", "pass\n", [], 1),
+            ("codex", "print('session id: 11111111-1111-4111-8111-111111111111', file=sys.stderr)\n", [], 1),
+            ("codex", "pathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n", [], 1),
+            ("codex", "print('session id: 22222222-2222-4222-8222-222222222222', file=sys.stderr)\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n", ["--resume-session", "11111111-1111-4111-8111-111111111111"], 1),
+        ]
+        for provider, body, extra, expected in cases:
+            with self.subTest(provider=provider, body=body), tempfile.TemporaryDirectory() as temporary:
+                args, env, result, receipt = self.runner_fixture(Path(temporary), provider, body)
+                run = command(*args, *extra, env=env)
+                self.assertEqual(run.returncode, expected, run.stderr)
+                value = json.loads(receipt.read_text())
+                self.assertEqual(value["exit_code"], expected)
+                self.assertEqual(value["status"], "failed")
+                self.assertNotIn("diagnostic", result.read_text() if result.exists() else "")
+
+    def test_claude_tool_activity_is_visible_before_result_and_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            args, env, result, receipt = self.runner_fixture(Path(temporary), "claude", "emit(dict(type='assistant',message=dict(content=[dict(type='tool_use',id='t1',name='Read',input=dict(file_path='VISIBLE.txt'))])))\nsys.stdin.readline()\nemit(dict(type='user',message=dict(content=[dict(type='tool_result',tool_use_id='t1',content='file contents')])))\nfinal('FINAL')\nprint('diagnostic', file=sys.stderr)\n")
+            with subprocess.Popen([sys.executable, *args], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                try:
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(process.stdout, selectors.EVENT_READ)
+                        output = b""
+                        while b"VISIBLE" not in output:
+                            self.assertTrue(selector.select(timeout=5), "provider output was buffered until exit")
+                            chunk = os.read(process.stdout.fileno(), 4096)
+                            self.assertTrue(chunk, "runner exited before forwarding output")
+                            output += chunk
+                    self.assertIsNone(process.poll())
+                    self.assertFalse(receipt.exists())
+                    self.assertFalse(result.exists())
+                    _, stderr = process.communicate(input=b"continue\n", timeout=5)
+                    self.assertEqual(process.returncode, 0, stderr)
+                    self.assertEqual(result.read_text(), "FINAL")
+                    self.assertNotIn("diagnostic", result.read_text())
+                    self.assertEqual(json.loads(receipt.read_text())["status"], "completed")
+                    self.assertEqual(json.loads(receipt.read_text())["session_id_source"], "stream-event")
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.communicate()
+
+    def test_spawn_failure_still_writes_failed_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            args, env, result, receipt = self.runner_fixture(root, "claude", "print('FINAL')\n")
+            (root / "claude").write_text("#!/nonexistent/trip-test-interpreter\n")
+            run = command(*args, env=env)
+            self.assertEqual(run.returncode, 1)
+            value = json.loads(receipt.read_text())
+            self.assertEqual(value["status"], "failed")
+            self.assertIsNone(value["provider_exit_code"])
+            self.assertIsNone(value["native_session_id"])
+            self.assertIsNone(value["session_id_source"])
+            self.assertTrue(value["requested_session_id"])
+            self.assertTrue(value["error"])
+            self.assertFalse(result.exists())
+
+    def test_service_tier_must_match_preflight_and_be_supported(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            files = self.role_files(Path(temporary))
+            config, adapters, preflight = (json.loads(path.read_text()) for path in files)
+            config["profiles"]["claude-final"]["service_tier"] = None
+            self.assertEqual(validate_role_configuration(config, adapters, preflight), [])
+            config["profiles"]["codex-writer"]["service_tier"] = "priority"
+            self.assertTrue(any("service_tier mismatch" in issue for issue in validate_role_configuration(config, adapters, preflight)))
+            for receipt in preflight["receipts"]:
+                if receipt["profile_ids"] == ["codex-writer"]:
+                    receipt["service_tier"] = "priority"
+            self.assertEqual(validate_role_configuration(config, adapters, preflight), [])
+            config["profiles"]["claude-final"]["service_tier"] = "priority"
+            self.assertTrue(any("does not support service_tier" in issue for issue in validate_role_configuration(config, adapters, preflight)))
+
+    def test_cmux_launch_forwards_exact_resume_to_existing_surface(self) -> None:
+        import argparse
+        import cmux_observer
+        args = argparse.Namespace(workspace="workspace:1", surface="surface:2", role="code_reviewer", project=Path("/project"), prompt_file=Path("/prompt"), result_file=Path("/result"), completion_file=Path("/receipt"), resume_session="11111111-1111-4111-8111-111111111111")
+        with patch.object(cmux_observer, "cmux_command", return_value=subprocess.CompletedProcess([], 0, "", "")) as call:
+            self.assertEqual(cmux_observer.launch(args, "cmux"), 0)
+        send = next(value.args for value in call.call_args_list if value.args[1] == "send")
+        delivered = shlex.split(send[-1])
+        self.assertEqual(delivered[delivered.index("--resume-session") + 1], args.resume_session)
+        self.assertFalse(any(value.args[1] == "new-pane" for value in call.call_args_list))
 
     def test_custom_runner_receives_structured_direct_role_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -300,6 +501,21 @@ class PackageTest(unittest.TestCase):
             delivered = captured.read_text()
             self.assertIn("already the TRIP Explorer workflow's implementer role", delivered)
             self.assertIn("Implement only the assigned file.", delivered)
+            session = "11111111-1111-4111-8111-111111111111"
+            resumed_result, resumed_receipt = runtime / "resumed-result", runtime / "resumed-receipt.json"
+            resume_args = [str(SCRIPTS / "cmux_role_runner.py"), "--role", "implementer", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(resumed_result), "--completion-file", str(resumed_receipt), "--resume-session", session]
+            rejected = command(*resume_args, env=env)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("cannot resume without", rejected.stderr)
+            self.assertFalse(resumed_receipt.exists())
+            adapters["adapters"]["custom-cli"]["invocation"]["arguments"] += ["--resume", "{session_id}", "--result", "{result_file}"]
+            (project / ".agents/trip-explorer/adapters.json").write_text(json.dumps(adapters))
+            fake.write_text("#!/usr/bin/env python3\nimport pathlib,sys\na=sys.argv\nassert a[a.index('--resume')+1] == '11111111-1111-4111-8111-111111111111'\nprint('progress only')\npathlib.Path(a[a.index('--result')+1]).write_text('clean final')\n")
+            resumed = command(*resume_args, env=env)
+            self.assertEqual(resumed.returncode, 0, resumed.stderr)
+            self.assertIn("progress only", resumed.stdout)
+            self.assertEqual(resumed_result.read_text(), "clean final")
+            self.assertEqual(json.loads(resumed_receipt.read_text())["native_session_id"], session)
 
     def test_validator_rejects_missing_companion_skill(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -312,6 +528,19 @@ class PackageTest(unittest.TestCase):
             result = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(json.loads(result.stdout)["init_skill_present"])
+
+    def test_installed_runner_includes_console_module_without_mutating_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            self.assertEqual(self.install(project, self.role_files(root)).returncode, 0)
+            binary = project / ".agents/trip-explorer/bin"
+            self.assertTrue((binary / "claude_console.py").is_file())
+            result = command(str(binary / "cmux_role_runner.py"), "--help")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((binary / "__pycache__").exists())
+            validation = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
+            self.assertEqual(validation.returncode, 0, validation.stdout + validation.stderr)
 
     def test_cmux_observer_falls_back_without_cmux(self) -> None:
         env = os.environ.copy(); env["PATH"] = ""

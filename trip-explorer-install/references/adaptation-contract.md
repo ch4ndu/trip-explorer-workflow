@@ -42,7 +42,8 @@ commands, platform gates, and final report language.
 - Keep cmux optional and observational. Missing or failed cmux must never block
   the workflow, and cmux must never hold authoritative state. When active, use
   one unfocused plain terminal pane per CLI-backed workflow role to show
-  ordinary provider console output. Never replace it with summaries, inject Git status/diff
+  Codex console output or Claude public activity events. Never replace these
+  with generated summaries, inject Git status/diff
   commands, add pane-locking machinery, or open Markdown, diff, browser, or
   simulator previews.
 - Launch each role directly through the installed cmux role runner. Never route
@@ -104,3 +105,21 @@ to hook-disabled current workspaces and opens passive role terminals backed by
 adapter, writes only the final response and completion receipt for manager
 orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
+
+Built-in CLI compatibility targets are Codex 0.159.2 and Claude Code 2.1.286.
+Resume retained calls with `--resume-session <UUID>` from the same logical
+role/profile/lane's completion receipt; pass it through observer `launch` too.
+Fresh verifiers reject resume. Each invocation needs unused result/completion
+paths. Claude retained calls persist; its read-only roles use restricted mode,
+safe mode, strict MCP configuration, and only Read/Grep/Glob tools with no
+permission prompts. Codex reapplies sandbox and approval policy on resume.
+Receipts distinguish provider exit from runner/result/session failures and
+record the native ID source; Codex uses its ordinary console header and Claude
+validates the session ID in stream events against its explicit CLI UUID. These
+are not model self-attestations or approval. Keep stderr separate from results.
+Bundle `claude_console.py` with the runner. Claude's `stream-json --verbose`
+events supply public text, tool invocation details, and completion/failure to
+the activity display. Only a successful final result event supplies the result
+file; malformed/missing/duplicate results and session mismatches fail closed.
+Do not persist raw event logs or expose private reasoning. This is a readable
+event display, not Claude's interactive UI or an agent-generated summary.

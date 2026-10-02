@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.9.0-blue)
+![Version](https://img.shields.io/badge/version-0.10.0-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -603,6 +603,82 @@ environment dumps, or hidden reasoning. Runtime role resolution fails closed if
 the installed provider, model, authority, session, or preflight evidence no
 longer matches.
 
+### Installed CLI compatibility
+
+The built-in launchers target the installed **Codex 0.159.2** and **Claude Code
+2.1.286** interfaces. These are explicit compatibility targets, not a claim
+that they remain the newest releases. Model names are still selected in each
+project and proven by its live preflight; upgrading the workflow does not
+change those selections or upgrade either CLI.
+
+For a retained role, start the runner without a resume argument and keep its
+completion receipt. On the next invocation, pass that same role's
+`native_session_id` as `--resume-session <UUID>` to either
+`cmux_role_runner.py` or `cmux_observer.py launch`. Always use new result and
+completion paths for each invocation. The manager must match the receipt's
+project context, role, profile, and lane before resuming, and wait until the
+previous process has exited. The runner never selects the latest session.
+
+- **Codex:** first calls use `exec`; follow-ups use `exec resume` with the exact
+  UUID. Both preserve model, effort, service tier, sandbox authority, and
+  noninteractive approval policy. The ordinary console stays visible and
+  `--output-last-message` supplies the final result. The runner reads the
+  session UUID from the console header, without storing the console in the
+  receipt. A retained call with no recognizable header or a mismatched resume
+  ID fails closed; it must not be retried automatically.
+- **Claude:** each first call gets a generated UUID, and retained calls keep
+  session persistence. Follow-ups use `--resume` with that UUID. Fresh final
+  verifiers disable persistence and cannot resume. Read-only roles combine
+  `--safe-mode`, `--restricted`, `--strict-mcp-config`, and an explicit
+  `Read,Grep,Glob` tool set with `dontAsk` and no permission prompts. They
+  cannot run shell-based checks; the manager supplies verification evidence.
+  Writer permissions retain the configured write-capable tool path and still
+  require the project's authority preflight. Claude service tiers are rejected
+  rather than silently ignored.
+- **Output and completion:** Claude uses `--output-format stream-json --verbose`
+  to display real activity as public events arrive: assistant text, tool names,
+  paths/commands, completion/failure, and bounded command/search output. Private
+  reasoning and raw event metadata are not displayed or saved. The final answer
+  comes only from a successful `result` event with the expected session ID.
+  Custom-adapter stdout is forwarded with stderr kept separate. Custom
+  adapters that mix progress into stdout must write their final answer to
+  `{result_file}` themselves. Atomic completion receipts include requested
+  settings, session ID and its source, resume status, provider exit code,
+  runner status, and result location. Zero provider exit without a nonempty
+  result is a failure; a receipt is evidence, never an approval verdict.
+
+Claude's role pane now looks like this (illustrative paths and messages):
+
+```text
+[Claude session] <UUID> | model: <selected model>
+I'll check the implementation first.
+[Tool start] Read | file_path: src/example.py
+[Tool done] Read
+[Tool start] Bash | command: python3 -m unittest
+[Tool done] Bash
+...
+<final answer>
+```
+
+The activity display formats provider events; it does not generate summaries
+or recreate Claude's interactive terminal UI. Messages appear when Claude
+finishes each content block, and tool calls appear before their result. Long
+tool-output excerpts are bounded and labeled when truncated. Silent model
+computation still has no invented progress indicator. Codex retains its
+ordinary console output. No extra agent process is launched to provide a view.
+
+The compatibility checks cover installed CLI help and fixture execution,
+including early tool visibility, final-result isolation, failure handling, and
+fresh/retained sessions. They do not replace each project's authenticated
+model/authority preflight. A live Claude 2.1.286 read-only trial confirmed that
+`--verbose --output-format text` remained final-only; the event-stream path is
+used specifically to make activity visible during execution. A live read-only
+event-stream trial showed two Read calls at 3.03 and 4.87 seconds, both before
+the final answer at 6.20 seconds, with an exact clean result and matching session.
+See the [Codex CLI reference](https://developers.openai.com/codex/cli/reference)
+and [Claude CLI reference](https://code.claude.com/docs/en/cli-reference) for the
+provider interfaces.
+
 ## How the engineering workflow runs
 
 `$trip-explorer-workflow` is one continuous planning-to-verification flow:
@@ -678,8 +754,8 @@ package retains optional helpers for maintainers and hosts that want:
 
 - deterministic package and installed-state validation;
 - structured custom/built-in CLI role projection; or
-- optional cmux panes that show each CLI-backed role's ordinary provider
-  console.
+- optional cmux panes showing Codex's ordinary console and Claude's public
+  activity events.
 
 The cmux mode defaults to `auto`. Missing or failing cmux falls back to direct
 agent invocation and never blocks, retries, changes, or completes workflow work.
@@ -733,9 +809,10 @@ git diff --check
 The package validator checks the skill set, provider-neutral workflow contract,
 init and upgrade ownership boundaries, runtime references, and version parity.
 The focused tests cover failed-preflight no-write behavior, `AGENTS.md`
-preservation, adapter safety, selected-model command construction, installed
-state validation, partial-install rejection, and non-destructive upgrade
-staging.
+preservation, adapter safety, exact model/effort/tier command construction,
+fresh and retained sessions, read-only tool restrictions, live output forwarding,
+clean result capture, completion failures, cmux resume delivery, installed state
+validation, partial-install rejection, and non-destructive upgrade staging.
 
 ## Project status
 

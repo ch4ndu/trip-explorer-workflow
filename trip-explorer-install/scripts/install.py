@@ -109,7 +109,7 @@ def copy_package(template: Path, destination: Path, scripts: Path) -> None:
         shutil.copytree(template / skill, destination / "skills" / skill)
     bin_dir = destination / "bin"
     bin_dir.mkdir(parents=True)
-    for name in ("cmux_observer.py", "cmux_role_runner.py", "role_config.py", "validate_installed.py"):
+    for name in ("cmux_observer.py", "cmux_role_runner.py", "claude_console.py", "role_config.py", "validate_installed.py"):
         shutil.copy2(scripts / name, bin_dir / name)
 
 

@@ -154,6 +154,9 @@ def validate_role_configuration(
         for field in ("provider", "model"):
             if not isinstance(profile.get(field), str) or not profile.get(field):
                 problems.append(f"profile {profile_id} requires {field}")
+        for field in ("effort", "service_tier"):
+            if profile.get(field) is not None and (not isinstance(profile[field], str) or not profile[field]):
+                problems.append(f"profile {profile_id} {field} must be a nonempty string when supplied")
         authority, session = requirement
         if profile.get("authority") != authority:
             problems.append(f"role {role} requires authority {authority}")
@@ -162,6 +165,8 @@ def validate_role_configuration(
         adapter = adapter_map[adapter_id]
         if not isinstance(adapter, dict):
             continue
+        if adapter.get("kind") == "builtin-cli" and adapter.get("builtin") == "claude" and profile.get("service_tier"):
+            problems.append(f"Claude builtin CLI does not support service_tier for profile {profile_id}")
         if profile.get("provider") != adapter.get("provider"):
             problems.append(
                 f"profile {profile_id} provider must match adapter {adapter_id}"
@@ -202,6 +207,8 @@ def validate_role_configuration(
                     problems.append(f"preflight {field} mismatch for profile {profile_id}")
             if receipt.get("effort") != profile.get("effort"):
                 problems.append(f"preflight effort mismatch for profile {profile_id}")
+            if receipt.get("service_tier") != profile.get("service_tier"):
+                problems.append(f"preflight service_tier mismatch for profile {profile_id}")
             if not isinstance(receipt.get("model_evidence"), str) or not receipt.get("model_evidence"):
                 problems.append(f"preflight model evidence missing for profile {profile_id}")
             else:

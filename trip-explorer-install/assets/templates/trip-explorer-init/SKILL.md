@@ -105,11 +105,16 @@ For each unique profile:
    read-only permissions. Probe workspace-write profiles in a disposable Git
    repository by creating one nonce file with exact content. Remove the
    disposable repository after inspection.
-6. Start the final-verifier probe fresh without a resume identity.
+6. For retained roles, follow up in the exact native session UUID and verify
+   continuity without a latest-session selector. Start the final-verifier
+   probe fresh without a resume identity. Record the installed CLI version
+   separately from model evidence; help/flag acceptance alone is not a live
+   model, authority, or session qualification.
 
 Normalize successful evidence in `preflight.json`: result, nonce match,
-profile ids, adapter, provider, model, model evidence, effort, authority, and
-session. Do not store raw logs, hidden reasoning, environment dumps, or secrets.
+profile ids, adapter, provider, model, model evidence, effort, service tier when
+selected, authority, and session. Built-in Claude profiles cannot select a
+service tier. Do not store raw logs, hidden reasoning, environment dumps, or secrets.
 Any failure blocks installation. Let the user correct, retry, choose another
 profile, or abort; never substitute automatically.
 
