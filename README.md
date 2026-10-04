@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.11.0-blue)
+![Version](https://img.shields.io/badge/version-0.12.0-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -37,10 +37,14 @@ If this is your first installation, follow these sections in order:
 Everything after that is reference material explaining the workflow, role
 harness, provider configuration, and upgrade process in more depth.
 
-Version 0.11.0 adds a workflow doctor, saved upgrade previews, persistent role
-activity and usage reports, an acceptance evidence checker, and offline
-distribution bundles. See [release notes](RELEASE_NOTES.md) and the
+Version 0.12.0 adds clearer explanation and behavior-testing guidance,
+completion-driven waits, optional guidance audits, final-candidate upgrade
+comparisons, and clearer usage reporting. It also records current CLI
+qualification evidence. See [release notes](RELEASE_NOTES.md) and the
 [optional maintenance tools](#optional-maintenance-tools) for commands.
+
+Development priorities and verification status are recorded in
+[MILESTONES.md](MILESTONES.md).
 
 ## Why this variation?
 
@@ -301,6 +305,16 @@ The coverage choice controls what the workflow expects on future tasks:
 No choice authorizes the workflow to create a new test framework, add a
 dependency, or run a simulator, emulator, or physical device without separate
 approval.
+
+Coverage does not mean one new test per bug. Reuse or repair sufficient tests;
+add a bug-fix test only for a genuine behavior-coverage gap. The
+[behavior-testing guidance](trip-explorer-install/assets/templates/trip-explorer-workflow/references/behavior-testing.md)
+covers meaningful TDD, valid exact-contract assertions, and existing-test changes.
+
+The workflow’s [explanation and correction guidance](trip-explorer-install/assets/templates/trip-explorer-workflow/references/guidance-quality.md#explanations-the-user-can-assess)
+uses a softened STE readability target, evidence-grounded explanations, and
+explicit repair-versus-replanning decisions. Review preserves the accepted
+completion criteria and finding dispositions.
 
 For cmux, choose `auto` if you are unsure. cmux is an optional terminal tool
 that can show delegated CLI agents in separate panes. If it is not installed or
@@ -610,9 +624,11 @@ longer matches.
 
 ### Installed CLI compatibility
 
-The built-in launchers target the installed **Codex 0.159.2** and **Claude Code
-2.1.286** interfaces. These are explicit compatibility targets, not a claim
-that they remain the newest releases. Model names are still selected in each
+The built-in launchers have been checked against **Codex 0.160.0** and **Claude
+Code 2.1.289** on 2026-10-04, including eight live adapter probes. See the
+[qualification record and boundaries](trip-explorer-install/references/cli-qualification.md).
+These are explicit compatibility targets, not a claim that they remain the
+newest releases. Model names are still selected in each
 project and proven by its live preflight; upgrading the workflow does not
 change those selections or upgrade either CLI.
 
@@ -721,16 +737,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.11.0
+mkdir -p .local/trip-explorer/upgrade-source/0.12.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.11.0/
+      .local/trip-explorer/upgrade-source/0.12.0/
 ```
 
-Replace `0.11.0` with the version you actually downloaded. Then invoke the
+Replace `0.12.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -756,27 +772,35 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.11.0
+  --candidate .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.12.0
 ```
 
-Review `review.md`, `changes.diff`, and `proposal.json`. The preview saves actual
+Review `review.md`, `changes.diff`, `final.diff`, and `proposal.json`. The input
+diff retains old-to-active and old-to-incoming comparisons; the final diff adds
+active-to-proposed changes and incoming-to-proposed preserved customization.
+Unresolved conflicts suppress final comparisons rather than suggesting that
+omitted files should be deleted. The preview saves actual
 active customization for rollback and preserves project-owned configuration
 and guidance. Its `proposed/` tree contains unambiguous changes only; conflicting
 files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.11.0/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.11.0/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.12.0/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
 proposal. The helper does not apply upgrades or approve conflict resolutions.
-Record any manually reconciled candidate as a separate exact diff and hash
-inventory, as described by the upgrade skill. Stop active role work before an
+For a manually reconciled candidate, create a fresh preview with
+`--resolved-candidate` and `--resolutions`, as described by the
+[upgrade skill](trip-explorer-install/assets/templates/trip-explorer-upgrade/SKILL.md).
+Each conflict needs a recorded disposition; non-conflicting decisions remain
+unchanged. Candidate bytes, resolution reasons, and both final comparisons are
+bound to the new preview and rechecked before activation. Stop active role work before an
 approved activation; existing projects do not update automatically.
 
 ### Offline versioned bundles
@@ -785,9 +809,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.11.0.zip
+  --output .local/dist/trip-explorer-workflow-0.12.0.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.11.0.zip
+  --verify .local/dist/trip-explorer-workflow-0.12.0.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -799,13 +823,28 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.11.0/`, then give the extracted
-`trip-explorer-workflow-0.11.0/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.12.0/`, then give the extracted
+`trip-explorer-workflow-0.12.0/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
 
 ## Optional maintenance tools
+
+For an explicitly requested documentation check, use
+`$trip-explorer-workflow audit guidance`. The manager inspects configured
+guidance against source and reports evidence, discrepancies, coverage gaps,
+and proposed corrections. It does not run the engineering workflow, launch
+providers, execute tests, or edit guidance. Runtime-dependent claims remain
+unverified unless suitable evidence already exists. See the
+[guidance audit contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/guidance-quality.md#guidance-drift-audit).
+
+Long-running roles use completion notifications or supported blocking waits.
+When a host offers a documented receipt watcher, the manager binds it to the
+exact manager thread and invocation, verifies it is armed, and continues useful
+work or yields. cmux notices alone do not wake the manager. Failed or ambiguous
+delivery never triggers an automatic retry. See the
+[completion-driven waiting contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/maintenance.md#completion-driven-waits).
 
 These installed commands require Python 3.9 or later. They also work directly
 from a newer package's `scripts/` directory when diagnosing an older project.
@@ -873,6 +912,12 @@ latest snapshot per native session. Invocation main-loop tokens are shown
 separately. Missing metrics remain unknown, and cross-role sessions or regressing
 totals are excluded from cumulative attribution. Cost is a provider estimate,
 not a billing record. See [Claude's usage accounting documentation](https://code.claude.com/docs/en/agent-sdk/cost-tracking).
+
+Reports distinguish sessions with unavailable cumulative usage from sessions
+excluded for ambiguous attribution, ordering, or regressing values. JSON exposes
+`unavailable_usage_sessions` and `ambiguous_usage_sessions`; the legacy
+`unattributable_or_uncertain_sessions` field remains their sum. Invocation
+main-loop usage stays separate even when cumulative usage is unavailable.
 
 Codex/custom usage is currently unknown. Parallel role durations overlap and do
 not represent total workflow wall time. Explorer value and avoided work remain

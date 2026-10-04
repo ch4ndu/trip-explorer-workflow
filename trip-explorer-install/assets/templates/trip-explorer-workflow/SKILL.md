@@ -5,6 +5,10 @@ description: Run an opt-in engineering workflow with deterministic conditional E
 
 # TRIP Explorer Workflow
 
+For an explicitly requested guidance audit, follow [the read-only audit entry](references/guidance-quality.md#guidance-drift-audit)
+and return its report; do not enter the engineering or role-preflight flow below.
+
+Apply [correction guidance](references/guidance-quality.md#corrections-and-durable-lessons) whenever user input corrects the active task.
 Run one continuous planning-to-verified-implementation workflow. Keep the
 manager as the only user-facing orchestrator and completion owner. Read the
 installed `.agents/trip-explorer/config.json`, `adapters.json`,
@@ -182,7 +186,7 @@ Store each role prompt, final response, and completion receipt under the active
 ignored `.local/trip-explorer/<context_id>/` runtime. The receipt is only an
 exit/result/session pointer, not a second console stream. Nonzero exit, missing
 result, or session mismatch is failure/ambiguity, never approval or automatic retry.
-Poll only as needed for manager updates. Reuse a role pane only after its prior
+Prefer completion notifications or supported blocking waits. Reuse a role pane only after its prior
 process exits, and always reuse it through `cmux_observer.py launch --surface`.
 Never send prompt, correction, stop, or follow-up prose directly to the pane:
 after the Codex process exits, the shell would execute that prose as commands.
@@ -196,23 +200,19 @@ authority for a material expansion. Treat a closed role pane as a failed role
 invocation and recover under the normal generation/accounting rules. cmux never
 owns workflow state.
 
-At role/wave start, material progress, phase boundary, suspected stall, and
-recovery, report one of `planning/review`, `waiting/blocked`,
-`active implementation`, `verification`, `broad review`, `possible stall`, or
-`recovery invoked`, with phase start, elapsed time, and last progress. Update
-the user at least every 60 seconds during an active turn; stricter host rules
-win. Bound agent waits and polls to preserve that cadence. If a role produces
-no useful evidence at the first checkpoint, inspect its pane and tell the user
-what is running. If it remains active without evidence at the next checkpoint,
-inspect the pane's public scrollback and completion receipt before recovery.
-Waiting for the user is never a stall. Elapsed time alone never proves one.
-Track launch, first visible output, last useful evidence, last file change,
-process status, current tool, and delivery. Recover only a failed,
-disconnected, hung, or evidence-backed non-progressing role under the exact
-identity/accounting rules. After two materially identical stalled command
-attempts, never make an unchanged third attempt: narrow the check, inspect the
-failure, use an existing focused/compile alternative, or record an
-infrastructure boundary.
+Report role starts, material progress, phase changes, failures, and recovery
+with elapsed time and last useful evidence. Follow host communication rules
+during active work; do not wake merely to repeat unchanged status or inspect
+logs. Continue independent authorized work, then yield to a verified completion
+notification or supported blocking wait. Use the host's documented receipt
+watcher when available; follow [completion-driven waits](references/maintenance.md#completion-driven-waits).
+Report unavailable or ambiguous delivery explicitly, without promising a wake-up
+or automatically retrying. Waiting for the user is never a stall; elapsed time
+alone never proves one. Inspect public activity, process state, and receipts
+when a failure, deadline, or other evidence warrants investigation. Recover
+only under the exact identity/accounting rules. After two materially identical
+stalled attempts, narrow the check or report the infrastructure boundary;
+never make an unchanged third attempt.
 
 ## Deterministic Explorer activation
 
@@ -223,12 +223,13 @@ retention, and second-rescue approval rules to every invocation.
 
 ## Planning and size
 
-1. Conduct discovery and the bounded census. Apply the deterministic gate; ask
+1. Follow [discovery recommendations](references/guidance-quality.md#discovery-recommendations), then conduct the bounded census. Apply the deterministic gate; ask
    Explorer only its activated evidence question or plan directly from current
    repository evidence.
 2. Interpret evidence and draft the file-level plan yourself with scope,
    architecture, edge cases, docs, verification, the installed test-coverage
-   level and resulting test matrix, and exclusions.
+   level and resulting test matrix, platforms, completeness criteria, and exclusions.
+   Present it using [explanation guidance](references/guidance-quality.md#explanations-the-user-can-assess).
    Apply the complexity expansion decision gate below to every proposed
    mechanism before plan review. If it triggers, obtain the user's decision
    before selecting that mechanism in the plan.
@@ -304,9 +305,10 @@ Honor `testing.coverage` for every task and accepted review repair:
   manual validation path and add at most one cheap causal test only for a
   meaningful deterministic app-owned risk that existing evidence does not
   protect and that reuses existing seams.
-- `moderate`: add focused causal tests for each meaningful deterministic
-  changed behavior or accepted defect when an existing test seam can exercise
-  it. Cover the primary success path plus the most relevant failure or boundary;
+- `moderate`: require focused causal coverage for meaningful deterministic
+  changed behavior or accepted defects using existing seams. Reuse or repair
+  sufficient tests; add tests only for genuine behavior-coverage gaps.
+  Cover the primary success path plus the most relevant failure or boundary;
   document why any meaningful behavior remains manual-only.
 - `extensive`: plan comprehensive automated coverage for relevant success,
   failure, boundary, regression, and interaction paths across affected
@@ -316,8 +318,8 @@ Honor `testing.coverage` for every task and accepted review repair:
 The selected profile governs the plan matrix, every writer and repair prompt,
 manager integration, independent code review, verification receipts, and final
 conformance. It is an expectation level, not a line/branch percentage promise
-or a mechanical test-count quota. Every test must protect a distinct causal
-guarantee and fail when the guarded production path is bypassed.
+or a mechanical test-count quota. Apply [meaningful behavior testing](references/behavior-testing.md)
+for test selection, TDD, bug fixes, existing-test changes, and causal evidence.
 
 Under `minimal`, pause before a second new test for one bounded outcome, more than
 three across a program-sized task, or roughly 100 test/support lines for one
@@ -366,7 +368,7 @@ the allowed categories before verified completion.
    every writer exact owned and protected paths, shared-seam state,
    dependencies, the essential code readability contract, selected test
    coverage profile and planned test matrix, manual boundaries, any approved
-   test support, and integration order.
+   test support, [behavior-testing rules](references/behavior-testing.md), and integration order.
    Writers preserve concurrent
    changes, never edit another lane or shared integration/docs surface, and
    return `scope-expansion-request` instead of redesigning the approved plan.
@@ -383,10 +385,12 @@ the allowed categories before verified completion.
    effective behavior and the complete candidate diff, applies documentation
    policy and the essential code readability contract, and runs diff hygiene
    plus focused checks through the build owner.
-   Consolidate routine failures. A material scope, product, or architecture
-   change pauses edits and returns through plan review and authorization.
+   Consolidate routine failures using [repair decisions](references/guidance-quality.md#repair-or-revisit-a-decision)
+   and [proportionate execution](references/guidance-quality.md#proportionate-execution).
+   For difficult investigations, apply [explanation guidance](references/guidance-quality.md#explanations-the-user-can-assess).
 5. Start one independent integrated code review with `code_round=0`. Require
    exactly one terminal `APPROVED`, `REQUEST_CHANGES`, or `NEEDS_REWORK`.
+   Apply [completion criteria and review scope](references/guidance-quality.md#completion-criteria-and-review-scope) across handoffs and rechecks.
    The reviewer applies the essential code readability contract to every
    changed comment and KDoc and checks the selected test coverage profile
    against every acceptance row. The manager decides whether each finding is a
@@ -410,14 +414,6 @@ behavior checks and affected module/source-set/platform compiles from project
 configuration. Reuse evidence only while relevant files, contracts, build
 inputs, and configuration are unchanged; record every invalidation. Never
 repeat a broad matrix solely because a review round is new.
-
-Accept an automated test as causal evidence only when it would fail if the
-guarded behavior were bypassed. For a permission or early-return path, one case
-may assert both the outward result and zero downstream effects using an existing
-counter, spy, or fail-fast fake. Do not count a mock that independently
-returns the expected denial, a compile-only check, or an assertion disconnected
-from the production path. This rule does not authorize a new integration
-harness, server fixture, simulator, emulator, or device run.
 
 Write a verification receipt for every completed check: candidate Git/diff
 identity, command or inspection, covered acceptance rows/platforms, relevant
@@ -488,11 +484,14 @@ acyclic direction, measured current scope, and material reduction.
    platform, consumes fresh evidence, and runs only missing/invalidated
    configured dimensions. Apply project documentation policy and separate
    request verification, builds, tests, manual/device evidence, docs, and risk.
+   Use [explanation guidance](references/guidance-quality.md#explanations-the-user-can-assess); show accepted requirements,
+   delivered behavior, evidence type, and uncertainty from existing records.
 5. The manager alone declares completion. Stop at verified implementation by
    default. Require separate authority for Git integration or release.
 6. Report an implementer-quality assessment from observed ownership, review rounds,
    finding severity/repetition, repair regressions, manager corrections,
-   documentation compliance, and retained-context behavior.
+   documentation compliance, and retained-context behavior. Classify corrections
+   using [correction guidance](references/guidance-quality.md#corrections-and-durable-lessons) before treating them as failures.
 
 Stop for unavailable exact roles, unresolved decisions, unsafe ownership,
 exhausted review budgets, failed dedicated repair, unresolved verification, or

@@ -94,10 +94,98 @@ class UpgradePreviewTest(unittest.TestCase):
             self.assertIn("+local divergence", diff)
             self.assertIn("+upstream divergence", diff)
             self.assertIn("-old", diff)
+            self.assertIn("No complete candidate", (output / "final.diff").read_text())
             checked = check_preview(output / "proposal.json")
             self.assertTrue(checked["current"])
             self.assertFalse(checked["ready_for_review"])
             self.assertFalse(checked["activation_approved"])
+
+    def test_final_comparisons_show_activation_changes_and_preserved_customization(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            project, candidate, output = self.fixture(Path(temp).resolve())
+            active = project / ".agents/trip-explorer/bin"
+            write(active / "local.txt", "project customization\n")
+            write(candidate / "bin/upstream.txt", "new upstream behavior\n")
+            (candidate / "bin/removed.txt").unlink()
+            self.preview(project, candidate, output)
+            diff = (output / "final.diff").read_text()
+            self.assertIn("--- active/bin/upstream.txt", diff)
+            self.assertIn("+new upstream behavior", diff)
+            self.assertIn("--- incoming/bin/local.txt", diff)
+            self.assertIn("+project customization", diff)
+            self.assertIn("--- active/bin/removed.txt", diff)
+            self.assertNotIn("--- active/bin/local.txt", diff)
+            self.assertTrue(check_preview(output / "proposal.json")["ready_for_review"])
+            write(output / "final.diff", "concealed change\n")
+            with self.assertRaisesRegex(ValueError, "artifacts changed"):
+                check_preview(output / "proposal.json")
+
+    def test_explicit_reconciliation_creates_a_new_bound_preview_without_activation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            project, candidate, output = self.fixture(Path(temp).resolve())
+            active = project / ".agents/trip-explorer/bin"
+            write(active / "conflict.txt", "project behavior\n")
+            write(candidate / "bin/conflict.txt", "upstream behavior\n")
+            self.preview(project, candidate, output)
+            resolved = project / ".local/reconciled"
+            shutil.copytree(output / "proposed", resolved)
+            write(resolved / "bin/conflict.txt", "project behavior\nupstream behavior\n")
+            reasons = project / ".local/resolutions.json"
+            write(reasons, json.dumps({"bin/conflict.txt": "Keep project behavior and incorporate the upstream addition."}))
+            new_output = project / ".local/previews/resolved"
+            before = tree(project / ".agents")
+            result = subprocess.run([sys.executable, str(SCRIPTS / "upgrade_preview.py"), "--project", str(project),
+                                     "--new-base", str(candidate), "--target-version", "0.2.0", "--output", str(new_output),
+                                     "--resolved-candidate", str(resolved), "--resolutions", str(reasons)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            checked = check_preview(new_output / "proposal.json")
+            self.assertTrue(checked["ready_for_review"])
+            self.assertEqual(checked["resolved_conflicts"], ["bin/conflict.txt"])
+            self.assertEqual(checked["conflicts"], [])
+            self.assertFalse(checked["activation_approved"])
+            self.assertEqual(tree(project / ".agents"), before)
+            self.assertFalse(check_preview(output / "proposal.json")["ready_for_review"])
+            diff = (new_output / "final.diff").read_text()
+            self.assertIn("--- active/bin/conflict.txt", diff)
+            self.assertIn("+upstream behavior", diff)
+            self.assertIn("--- incoming/bin/conflict.txt", diff)
+            self.assertIn("+project behavior", diff)
+            write(resolved / "bin/conflict.txt", "unreviewed drift\n")
+            with self.assertRaisesRegex(ValueError, "reconciliation inputs changed"):
+                check_preview(new_output / "proposal.json")
+            write(resolved / "bin/conflict.txt", "project behavior\nupstream behavior\n")
+            write(reasons, json.dumps({"bin/conflict.txt": "Different decision"}))
+            with self.assertRaisesRegex(ValueError, "reconciliation inputs changed"):
+                check_preview(new_output / "proposal.json")
+
+    def test_reconciliation_rejects_missing_dispositions_scope_changes_and_symlinks(self) -> None:
+        for case in ("missing-reason", "blank-reason", "non-conflict", "extra", "symlink", "overlap"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
+                project, candidate, output = self.fixture(Path(temp).resolve())
+                write(project / ".agents/trip-explorer/bin/conflict.txt", "local\n")
+                write(candidate / "bin/conflict.txt", "upstream\n")
+                self.preview(project, candidate, output)
+                resolved = project / ".local/reconciled"
+                shutil.copytree(output / "proposed", resolved)
+                write(resolved / "bin/conflict.txt", "resolved\n")
+                reasons = project / ".local/resolutions.json"
+                write(reasons, json.dumps({"bin/conflict.txt": "Explicit reconciliation"}))
+                if case == "missing-reason":
+                    write(reasons, "{}")
+                elif case == "blank-reason":
+                    write(reasons, json.dumps({"bin/conflict.txt": " "}))
+                elif case == "non-conflict":
+                    write(resolved / "bin/local.txt", "unrelated overwrite")
+                elif case == "extra":
+                    write(resolved / "new.txt", "unplanned")
+                elif case == "symlink":
+                    (resolved / "bin/conflict.txt").unlink()
+                    (resolved / "bin/conflict.txt").symlink_to(candidate / "bin/conflict.txt")
+                new_output = resolved / "nested" if case == "overlap" else project / ".local/previews/resolved"
+                with self.assertRaises(ValueError):
+                    create_preview(project, new_output, new_base=candidate, target_version="0.2.0",
+                                   resolved_candidate=resolved, resolutions=reasons)
+                self.assertFalse(new_output.exists())
 
     def test_inventory_detects_all_source_changes_including_additions_and_deletions(self) -> None:
         mutations = {

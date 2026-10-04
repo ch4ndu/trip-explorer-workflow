@@ -1,3 +1,24 @@
+# 0.12.0
+
+- Incorporate the agreed process proposal: plain, evidence-grounded explanations,
+  classified corrections, explicit repair/replanning decisions, and stable
+  completion criteria across review handoffs. Preserve existing verification
+  reuse, delegation, and authority rules.
+- Require genuine behavior-coverage gaps before adding bug-fix tests. Clarify
+  meaningful TDD, harmful tautological/incidental-change assertions, valid exact
+  contracts, and justified changes to existing tests without new approval gates.
+- Record ordered milestones and qualify Codex 0.160.0 / Claude Code 2.1.289
+  adapter paths with dated live evidence and explicit profile boundaries.
+- Prefer completion-driven waits and host receipt watchers over repeated
+  manager polling; keep delivery ambiguity and retry authority explicit.
+- Add an optional read-only guidance drift audit and recommendation-led task
+  discovery without changing project-owned guidance implicitly.
+- Show both input and final-candidate upgrade comparisons. Accept an explicitly
+  reconciled candidate only in a fresh preview with per-conflict dispositions,
+  preserved non-conflicting decisions, and rechecked input/artifact hashes.
+- Separate unavailable cumulative usage from ambiguous session attribution,
+  preserving the legacy combined count and separate invocation token totals.
+
 # 0.11.0
 
 - Diagnose installation damage, configuration errors, and CLI/preflight drift

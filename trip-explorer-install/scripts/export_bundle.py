@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 from validate_package import REQUIRED, REQUIRED_RUNTIME
 
 MAX_BUNDLE_BYTES = 32 * 1024 * 1024
-TOP_FILES = ("README.md", "VERSION", "RELEASE_NOTES.md")
+TOP_FILES = ("README.md", "VERSION", "RELEASE_NOTES.md", "MILESTONES.md")
 PACKAGE_FILES = ("SKILL.md", "VERSION", "runtime-files.json")
 TREES = {
     "agents": {".yaml"}, "assets/templates": {".md", ".yaml", ".json"},

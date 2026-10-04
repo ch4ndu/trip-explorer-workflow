@@ -273,22 +273,26 @@ def aggregate(runs: list[dict]) -> dict:
             group["main_loop_invocations_known"][field] += 1
         if run.get("native_session_id"):
             sessions[(run["provider"], run["native_session_id"])].append((key, run, usage))
-    uncertain_sessions = 0
+    ambiguous_sessions = 0
+    unavailable_sessions = 0
     for values in sessions.values():
         identities = {key for key, _, _ in values}
         # A session reused across groups cannot be attributed to any one role without inventing deltas.
         if len(identities) != 1:
-            uncertain_sessions += 1
+            ambiguous_sessions += 1
             continue
         endings = [timestamp(item[1].get("ended_at")) for item in values]
         # Missing/invalid dates or a tie cannot establish a unique latest snapshot.
         if None in endings or len(set(endings)) != len(endings):
-            uncertain_sessions += 1
+            ambiguous_sessions += 1
             continue
         values = [value for _, value in sorted(zip(endings, values), key=lambda item: item[0])]
         key, latest, usage = values[-1]
-        if not latest.get("completion_authoritative") or not latest.get("ended_at") or not usage["available"]:
-            uncertain_sessions += 1
+        if not latest.get("completion_authoritative"):
+            ambiguous_sessions += 1
+            continue
+        if "estimated_cost_usd" not in usage and not usage.get("tokens"):
+            unavailable_sessions += 1
             continue
         # Regressing counters can mean a reset, changed CLI semantics, or crash; do not silently add/max them.
         metrics = [("estimated_cost_usd", None), *(("tokens", field) for field in TOKEN_FIELDS)]
@@ -298,7 +302,7 @@ def aggregate(runs: list[dict]) -> dict:
             observed = [value for value in observed if nonnegative(value)]
             regressed |= any(new < old for old, new in zip(observed, observed[1:]))
         if regressed:
-            uncertain_sessions += 1
+            ambiguous_sessions += 1
             continue
         group = groups[key]
         group["session_usage_snapshots"] += 1
@@ -316,7 +320,9 @@ def aggregate(runs: list[dict]) -> dict:
             for field in TOKEN_FIELDS:
                 if group[coverage][field] == 0:
                     group[total][field] = None
-    return {"groups": list(groups.values()), "unattributable_or_uncertain_sessions": uncertain_sessions,
+    return {"groups": list(groups.values()), "ambiguous_usage_sessions": ambiguous_sessions,
+            "unavailable_usage_sessions": unavailable_sessions,
+            "unattributable_or_uncertain_sessions": ambiguous_sessions + unavailable_sessions,
             "usage_basis": "Latest compatible session-cumulative snapshot; no per-invocation deltas. Cost is a provider estimate, not billing.",
             "duration_basis": "Sum of measured invocation durations, not workflow wall time; concurrent runs overlap.",
             "explorer_value": "Not inferred from runtime telemetry; record accepted findings and avoided work in the workflow ledger."}
@@ -350,8 +356,10 @@ def main() -> int:
             tokens = ", ".join(f"{field}={value if value is not None else 'unknown'} ({group['token_sessions_known'][field]} sessions known)" for field, value in group["tokens"].items())
             print(f"  Session token totals: {tokens}")
             print(f"  Usage evidence: {group['usage_invocations_known']}/{group['invocations']} invocations; main-loop invocation token totals are separately available in JSON.")
-        if report["summary"]["unattributable_or_uncertain_sessions"]:
-            print(f"Excluded uncertain or cross-role sessions: {report['summary']['unattributable_or_uncertain_sessions']}")
+        if report["summary"]["unavailable_usage_sessions"]:
+            print(f"Sessions with unavailable cumulative usage: {report['summary']['unavailable_usage_sessions']}")
+        if report["summary"]["ambiguous_usage_sessions"]:
+            print(f"Excluded sessions with ambiguous attribution or ordering: {report['summary']['ambiguous_usage_sessions']}")
         print(report["summary"]["usage_basis"])
         print(report["summary"]["duration_basis"])
         print(report["summary"]["explorer_value"])

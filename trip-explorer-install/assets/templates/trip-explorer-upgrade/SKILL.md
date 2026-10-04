@@ -50,17 +50,21 @@ comparison without executing candidate code or changing the active installation:
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
   --project /path/to/project \
   --candidate /path/to/trip-explorer-install \
-  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.11.0
+  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.0
 ```
 
 The complete candidate must include `runtime-files.json`. For an already staged
 generic tree, replace `--candidate` with `--new-base /path/to/new-base
---target-version 0.11.0`. Use the candidate's actual version and a fresh output
+--target-version 0.12.0`. Use the candidate's actual version and a fresh output
 directory. Missing or unverifiable old bases require explicit migration, never
 an assumed three-way merge. The optional manifest `skills_root` identifies the
 host's skill directory; its default is `.agents/skills`.
 
-Review `review.md`, both comparisons in `changes.diff`, and `proposal.json`.
+Review `review.md`, both input comparisons in `changes.diff`, `final.diff`, and
+`proposal.json`. For a complete candidate, `final.diff` shows active-to-proposed
+changes and incoming-to-proposed preserved customization. With unresolved
+conflicts it explicitly reports that no complete candidate is available; it
+never presents omitted conflict files as intended deletions.
 `snapshot/active` and `snapshot/state` preserve actual installed customizations;
 `snapshot/guidance` preserves protected guidance. `proposed/` contains only
 unambiguous choices and is incomplete if conflicts exist. Divergent edits, even
@@ -68,6 +72,33 @@ in different lines of a file, require manager reconciliation. No helper verdict
 proves schema compatibility, successful preflight, or approval. Record resolved
 conflicts and migrations as a separate exact final candidate/diff with fresh
 source and candidate inventories; never silently edit a saved preview in place.
+
+For explicit conflict reconciliation, copy `proposed/` to a separate directory
+under the project's `.local/`, then supply every resolved conflicting path in
+that complete `bin/` and `skills/` tree. Create a separate JSON object mapping
+each path in the original proposal's `conflicts` list to its resolution reason:
+
+```json
+{"skills/trip-explorer-workflow/SKILL.md": "Preserve the project verification commands and incorporate the new waiting contract."}
+```
+
+Generate a new preview from the same source package and add these arguments:
+
+```sh
+--resolved-candidate /path/to/project/.local/reconciled-workflow \
+--resolutions /path/to/project/.local/resolutions.json \
+--output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.0-resolved
+```
+
+Replace the original `--output`; do not pass it twice. The helper requires a
+nonempty disposition for every conflict, rejects extra paths or changes to
+non-conflicting decisions, and binds the resolution file and complete candidate
+to hashes. It preserves the original input comparisons and adds both final
+comparisons. `--check` rechecks these inputs and the proposed snapshot. A
+recorded reason is not proof of semantic correctness or user approval; the
+manager still reviews the resolution and validates the complete candidate.
+For a broader config/schema migration, use the separately reviewed migration
+path above rather than treating extra files as a conflict resolution.
 
 Without Python, use the same agent-native comparison, snapshots, hash inventories,
 conflict report, and pre-activation drift check. Python is an optional evidence
@@ -89,12 +120,12 @@ After approval, assemble the complete candidate in staging, validate it, then
 move package-owned files into place. Record the new base and manifest only
 after the active package is coherent. Do not mutate `AGENTS.md`. Preserve the
 old installation until the new candidate is ready. Immediately before activation,
-recheck all source and candidate inventories. For an unchanged, conflict-free
-helper proposal, run:
+recheck all source and candidate inventories. For an unchanged helper proposal
+with no unresolved conflicts, run:
 
 ```sh
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
-  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.11.0/proposal.json
+  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.12.0/proposal.json
 ```
 
 The helper fails on source or artifact drift and on unresolved conflicts. If

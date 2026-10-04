@@ -54,7 +54,8 @@ justification and explicit user approval.
 
 Give Explorer one bounded evidence question. Require only the fact the census
 could not establish, current file/symbol evidence, its decision impact, and
-remaining uncertainty. Do not request a restatement of the user request, plan,
+remaining uncertainty. Apply the [absence-claim discipline](guidance-quality.md#completion-criteria-and-review-scope)
+before reporting missing behavior. Do not request a restatement of the user request, plan,
 full diff, logs, counts already in the ledger, or implementation narrative.
 Target at most about 800 words; a no-material-delta response should stay under
 about 150.

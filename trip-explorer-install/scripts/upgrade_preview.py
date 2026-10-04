@@ -311,38 +311,58 @@ def copy_nodes(destination: Path, nodes: dict[str, Any], sources: dict[str, Path
             (destination / name).chmod(item["mode"])
 
 
-def readable_diff(entries: list[dict[str, Any]], sources: dict[str, dict[str, Path]]) -> str:
+def readable_diff(entries: list[dict[str, Any]], sources: dict[str, dict[str, Path]],
+                  comparisons: tuple[tuple[str, str], ...] = (("old", "active"), ("old", "incoming"))) -> str:
     lines = []
     for entry in entries:
         if entry["classification"] == "unchanged":
             continue
         name = entry["path"]
         lines.append(f"\n### {name}: {entry['classification']} ({entry['action']})\n")
-        # Both comparisons are necessary: an active-to-proposed diff alone
-        # hides upstream changes which collide with local customization.
-        for side in ("active", "incoming"):
-            before, after = entry["old"], entry[side]
+        for before_side, side in comparisons:
+            before, after = entry[before_side], entry[side]
             if before == after:
                 continue
             if any(item and item["kind"] != "file" for item in (before, after)):
-                lines.append(f"old -> {side}: {json.dumps(before)} -> {json.dumps(after)}\n")
+                lines.append(f"{before_side} -> {side}: {json.dumps(before)} -> {json.dumps(after)}\n")
                 continue
             try:
-                old_text = sources["old"][name].read_text() if before else ""
+                old_text = sources[before_side][name].read_text() if before else ""
                 new_text = sources[side][name].read_text() if after else ""
                 if "\0" in old_text + new_text:
                     raise UnicodeError("binary content")
                 lines.extend(difflib.unified_diff(old_text.splitlines(keepends=True), new_text.splitlines(keepends=True),
-                                                  fromfile="old/" + name, tofile=side + "/" + name))
+                                                  fromfile=before_side + "/" + name, tofile=side + "/" + name))
                 if before and after and before["mode"] != after["mode"]:
                     lines.append(f"mode: {oct(before['mode'])} -> {oct(after['mode'])}\n")
             except UnicodeError:
-                lines.append(f"binary old -> {side}: {json.dumps(before)} -> {json.dumps(after)}\n")
+                lines.append(f"binary {before_side} -> {side}: {json.dumps(before)} -> {json.dumps(after)}\n")
     return "".join(lines) or "No package changes.\n"
 
 
+def inspect_resolution(resolved: Path, reasons: Path, entries: list[dict[str, Any]]) -> dict[str, Any]:
+    nodes = tree(resolved)
+    dispositions = read_object(reasons)
+    conflicts = {entry["path"] for entry in entries if entry["classification"] == "conflict"}
+    if set(dispositions) != conflicts or any(not isinstance(reason, str) or not reason.strip() for reason in dispositions.values()):
+        raise ValueError("resolutions must record a nonempty reason for every conflict and no other path")
+    if set(nodes) - {entry["path"] for entry in entries}:
+        raise ValueError("resolved candidate contains unexpected paths; reconcile the source package first")
+    for entry in entries:
+        if entry["classification"] != "conflict":
+            expected = entry[entry["source"]] if entry["source"] else None
+            if nodes.get(entry["path"]) != expected:
+                raise ValueError(f"resolved candidate changes a non-conflicting decision: {entry['path']}")
+    for name, kind in (("bin", "directory"), *((f"skills/{skill}/SKILL.md", "file") for skill in SKILLS)):
+        if nodes.get(name, {}).get("kind") != kind:
+            raise ValueError(f"resolved candidate is incomplete: {name}")
+    return {"path": str(resolved), "inventory": nodes, "resolutions_file": str(reasons),
+            "resolutions_sha256": hashlib.sha256(reasons.read_bytes()).hexdigest(), "dispositions": dispositions}
+
+
 def create_preview(project: Path, output: Path, candidate: Optional[Path] = None,
-                   new_base: Optional[Path] = None, target_version: Optional[str] = None) -> Path:
+                   new_base: Optional[Path] = None, target_version: Optional[str] = None,
+                   resolved_candidate: Optional[Path] = None, resolutions: Optional[Path] = None) -> Path:
     project_alias = absolute_path(project)
     project = project_alias.resolve(strict=True)
     output = input_path(output, project, project_alias)
@@ -361,6 +381,18 @@ def create_preview(project: Path, output: Path, candidate: Optional[Path] = None
         raise ValueError("preview output must not overlap active installation or protected guidance")
     entries = decisions(bindings)
     conflicts = [entry["path"] for entry in entries if entry["classification"] == "conflict"]
+    resolution = None
+    if (resolved_candidate is None) != (resolutions is None):
+        raise ValueError("--resolved-candidate and --resolutions must be supplied together")
+    if resolved_candidate is not None:
+        resolved_candidate = input_path(resolved_candidate, project, project_alias)
+        resolutions = input_path(resolutions, project, project_alias)
+        for path in (resolved_candidate, resolutions):
+            if project / ".local" not in path.parents:
+                raise ValueError("reconciliation inputs must be under the project's .local/")
+            if any(path == other or path in other.parents or other in path.parents for other in (output, *protected_roots)):
+                raise ValueError("reconciliation inputs overlap preview output, active installation, or guidance")
+        resolution = inspect_resolution(resolved_candidate, resolutions, entries)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".upgrade-preview-", dir=output.parent) as temp:
         staging = Path(temp)
@@ -369,25 +401,42 @@ def create_preview(project: Path, output: Path, candidate: Optional[Path] = None
         copy_nodes(staging / "snapshot/guidance", bindings["protected_guidance"], sources["guidance"])
         chosen = {entry["path"]: entry[entry["source"]] for entry in entries if entry["source"]}
         selected_sources = {entry["path"]: sources[entry["source"]][entry["path"]] for entry in entries if entry["source"]}
+        if resolution is not None:
+            chosen = resolution["inventory"]
+            selected_sources = {name: resolved_candidate / name for name in chosen}
         copy_nodes(staging / "proposed", chosen, selected_sources)
         (staging / "changes.diff").write_text(readable_diff(entries, sources))
+        if not conflicts or resolution is not None:
+            final_entries = [{**entry, "proposed": chosen.get(entry["path"])} for entry in entries]
+            final_sources = {**sources, "proposed": {name: staging / "proposed" / name for name in chosen}}
+            (staging / "final.diff").write_text(readable_diff(final_entries, final_sources,
+                                                            (("active", "proposed"), ("incoming", "proposed"))))
+        else:
+            (staging / "final.diff").write_text("No complete candidate: unresolved conflicts prevent final comparisons.\n")
         summary = {category: sum(entry["classification"] == category for entry in entries) for category in
                    ("added", "removed", "unchanged", "upstream-only", "local-only", "both-changed", "conflict")}
         review = [f"# Upgrade preview {bindings['installed_version']} → {bindings['target_version']}\n",
                   "No active installation files were changed. Activation still requires manager review, validation, and approval.\n",
-                  "`proposed/` is incomplete while conflicts exist. It is never an automatic activation payload.\n",
+                  "`proposed/` is incomplete while unresolved conflicts exist. It is never an automatic activation payload.\n",
                   "`snapshot/active` and `snapshot/state` preserve the actual customization for rollback.\n",
                   "Project configuration, adapters, preflight, and guidance are preserved without migration.\n",
                   "Input hashes and the complete generated artifact inventory are checked with `--check proposal.json`.\n",
                   "## Counts\n", *[f"- {key}: {value}\n" for key, value in summary.items()],
                   "\n## Changes\n", *[f"- `{entry['path']}`: {entry['classification']} / {entry['action']}\n" for entry in entries if entry["classification"] != "unchanged"],
-                  "\nReview both old-to-active and old-to-incoming comparisons in `changes.diff`.\n"]
+                  "\nReview both old-to-active and old-to-incoming comparisons in `changes.diff`.\n",
+                  "Review active-to-proposed and incoming-to-proposed comparisons in `final.diff` when the candidate is complete.\n"]
+        if resolution is not None:
+            review.extend(["## Recorded conflict dispositions (not approval)\n",
+                           *[f"- `{name}`: {reason}\n" for name, reason in resolution["dispositions"].items()]])
         (staging / "review.md").write_text("\n".join(review))
         fresh, _ = inspect_inputs(project, candidate, new_base, target_version)
         if fresh != bindings:
             raise ValueError("inputs changed during preview; generate a new preview after reconciling changes")
+        if resolution is not None and inspect_resolution(resolved_candidate, resolutions, entries) != resolution:
+            raise ValueError("reconciliation inputs changed during preview; generate a new preview")
         proposal = {"schema_version": SCHEMA, "bindings": bindings, "entries": entries,
-                    "summary": summary, "conflicts": conflicts, "activation_approved": False,
+                    "summary": summary, "conflicts": conflicts if resolution is None else [],
+                    "resolution": resolution, "activation_approved": False,
                     "artifacts": tree(staging)}
         (staging / "proposal.json").write_text(json.dumps(proposal, indent=2, sort_keys=True) + "\n")
         if output.exists():
@@ -427,7 +476,17 @@ def check_preview(proposal_path: Path) -> dict[str, Any]:
     if artifacts != proposal["artifacts"]:
         raise ValueError("preview artifacts changed; regenerate rather than activating an altered preview")
     conflicts = [entry["path"] for entry in proposal["entries"] if entry["classification"] == "conflict"]
-    return {"current": True, "conflicts": conflicts, "ready_for_review": not conflicts,
+    resolution = proposal.get("resolution")
+    if resolution is not None:
+        resolved = input_path(Path(resolution["path"]), project, project)
+        reasons = input_path(Path(resolution["resolutions_file"]), project, project)
+        if inspect_resolution(resolved, reasons, proposal["entries"]) != resolution:
+            raise ValueError("reconciliation inputs changed; generate a new preview")
+        if tree(proposal_path.parent / "proposed") != resolution["inventory"]:
+            raise ValueError("proposed files do not match the recorded reconciliation")
+    unresolved = conflicts if resolution is None else []
+    return {"current": True, "conflicts": unresolved, "ready_for_review": not unresolved,
+            "resolved_conflicts": conflicts if resolution is not None else [],
             "activation_approved": False, "proposal": str(proposal_path)}
 
 
@@ -439,11 +498,13 @@ def main() -> int:
     source.add_argument("--candidate", type=Path, help="complete package containing runtime-files.json")
     source.add_argument("--new-base", type=Path, help="already staged bin/ and skills/ generic tree")
     parser.add_argument("--target-version", help="required with --new-base")
+    parser.add_argument("--resolved-candidate", type=Path, help="complete manually reconciled bin/ and skills/ tree under project .local/")
+    parser.add_argument("--resolutions", type=Path, help="JSON object mapping every conflicting path to its explicit resolution reason")
     parser.add_argument("--check", type=Path, help="verify source and artifact inventories before manual activation")
     args = parser.parse_args()
     try:
         if args.check:
-            if any((args.project, args.output, args.candidate, args.new_base, args.target_version)):
+            if any((args.project, args.output, args.candidate, args.new_base, args.target_version, args.resolved_candidate, args.resolutions)):
                 parser.error("--check cannot be combined with preview arguments")
             report = check_preview(args.check)
             print(json.dumps(report, indent=2, sort_keys=True))
@@ -455,7 +516,8 @@ def main() -> int:
                 parser.error("--new-base requires --target-version")
             if args.candidate and args.target_version:
                 parser.error("--candidate reads its own VERSION; omit --target-version")
-            path = create_preview(args.project, args.output, args.candidate, args.new_base, args.target_version)
+            path = create_preview(args.project, args.output, args.candidate, args.new_base, args.target_version,
+                                  args.resolved_candidate, args.resolutions)
             print(json.dumps({"proposal": str(path), "activation_approved": False}, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError) as error:

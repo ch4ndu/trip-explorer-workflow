@@ -24,6 +24,9 @@ commands, platform gates, and final report language.
   regression, and interaction coverage wherever deterministic existing seams
   permit. Carry the selection through planning, writer/repair prompts, review,
   verification, and final conformance. It is not a percentage or count quota.
+  Reuse or repair sufficient tests; new bug-fix tests require a genuine behavior
+  coverage gap. Follow the workflow’s [behavior-testing rules](../assets/templates/trip-explorer-workflow/references/behavior-testing.md)
+  for TDD, causal evidence, and existing-test changes.
   Every profile pauses before a test-only production seam, new fake/helper
   framework, dependency, permanent harness, exhaustive low-value permutations,
   or materially disproportionate test growth. Do not run a device, emulator,

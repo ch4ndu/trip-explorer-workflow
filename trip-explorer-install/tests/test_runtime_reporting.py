@@ -160,6 +160,31 @@ class RuntimeReportingTest(unittest.TestCase):
             self.assertEqual(len(json.loads(result.stdout)["runs"]), 1)
             self.assertEqual(before, {path: path.read_bytes() for path in runtime.iterdir() if not path.is_symlink()})
 
+    def test_unavailable_cumulative_usage_is_distinct_from_ambiguity_and_main_loop_usage(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            self.receipt(project, "valid", cost=2, tokens=20)
+            for index, usage in enumerate(({}, {"usage": {"input_tokens": 7}}), start=2):
+                receipt, record = self.receipt(project, f"missing-{index}", session=f"00000000-0000-4000-8000-{index:012d}")
+                record["usage"] = claude_usage(usage)
+                atomic_json(receipt, record)
+            shared = "00000000-0000-4000-8000-000000000004"
+            self.receipt(project, "ambiguous-first", session=shared, role="explorer", cost=100)
+            self.receipt(project, "ambiguous-second", session=shared, cost=200, day=2)
+            summary = aggregate(read_runs(project))
+            self.assertEqual(summary["unavailable_usage_sessions"], 2)
+            self.assertEqual(summary["ambiguous_usage_sessions"], 1)
+            self.assertEqual(summary["unattributable_or_uncertain_sessions"], 3)
+            group = next(group for group in summary["groups"] if group["role"] == "code_reviewer")
+            self.assertEqual(group["estimated_cost_usd"], 2)
+            self.assertEqual(group["tokens"]["input_tokens"], 20)
+            self.assertEqual(group["session_usage_snapshots"], 1)
+            self.assertEqual(group["main_loop_tokens"]["input_tokens"], 7)
+            result = fixtures.command(str(fixtures.SCRIPTS / "run_report.py"), "--project", str(project))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Sessions with unavailable cumulative usage: 2", result.stdout)
+            self.assertIn("Excluded sessions with ambiguous attribution or ordering: 1", result.stdout)
+
     def test_notice_failure_preserves_success_and_invalid_workspace_prevents_launch(self) -> None:
         for workspace in ("workspace:7", "--other-workspace"):
             with self.subTest(workspace=workspace), tempfile.TemporaryDirectory() as temporary:

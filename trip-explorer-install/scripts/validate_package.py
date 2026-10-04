@@ -22,6 +22,8 @@ REQUIRED = (
     "assets/templates/trip-explorer-workflow/references/explorer-activation.md",
     "assets/templates/trip-explorer-workflow/references/evidence-format.md",
     "assets/templates/trip-explorer-workflow/references/maintenance.md",
+    "assets/templates/trip-explorer-workflow/references/guidance-quality.md",
+    "assets/templates/trip-explorer-workflow/references/behavior-testing.md",
 )
 REQUIRED_RUNTIME = {"cmux_observer.py", "cmux_role_runner.py", "claude_console.py", "role_config.py",
                     "validate_installed.py", "workflow_doctor.py", "upgrade_preview.py", "run_report.py", "check_evidence.py"}
@@ -124,7 +126,7 @@ def main() -> int:
             "New automated tests default to zero",
             "Installed test coverage policy",
             "Honor `testing.coverage` for every task",
-            "`moderate`: add focused causal tests",
+            "`moderate`: require focused causal coverage",
             "`extensive`: plan comprehensive automated coverage",
             "selected test coverage profile",
             "second new test",

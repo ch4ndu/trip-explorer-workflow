@@ -31,6 +31,7 @@ class BundleTest(unittest.TestCase):
             with zipfile.ZipFile(archive) as bundle:
                 self.assertTrue(all("/.git/" not in name and "/.local/" not in name and "__pycache__" not in name
                                     for name in bundle.namelist()))
+                self.assertIn(f"trip-explorer-workflow-{report['version']}/MILESTONES.md", bundle.namelist())
                 bundle.extractall(root / "extracted")
             package = root / "extracted" / f"trip-explorer-workflow-{report['version']}" / "trip-explorer-install"
             checked = command(str(package / "scripts/validate_package.py"), "--root", str(package))
@@ -49,6 +50,9 @@ class BundleTest(unittest.TestCase):
             checked = command(str(project / ".agents/trip-explorer/bin/validate_installed.py"), "--project", str(project))
             self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
             self.assertEqual((project / "AGENTS.md").read_text(), "# Existing guidance\n")
+            for reference in ("references/guidance-quality.md", "references/behavior-testing.md"):
+                self.assertEqual((project / ".agents/skills/trip-explorer-workflow" / reference).read_bytes(),
+                                 (package / "assets/templates/trip-explorer-workflow" / reference).read_bytes())
 
     def test_deterministic_no_overwrite_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as temporary:
