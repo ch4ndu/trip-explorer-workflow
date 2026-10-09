@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.12.0-blue)
+![Version](https://img.shields.io/badge/version-0.12.1-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -37,14 +37,10 @@ If this is your first installation, follow these sections in order:
 Everything after that is reference material explaining the workflow, role
 harness, provider configuration, and upgrade process in more depth.
 
-Version 0.12.0 adds clearer explanation and behavior-testing guidance,
-completion-driven waits, optional guidance audits, final-candidate upgrade
-comparisons, and clearer usage reporting. It also records current CLI
-qualification evidence. See [release notes](RELEASE_NOTES.md) and the
-[optional maintenance tools](#optional-maintenance-tools) for commands.
-
-Development priorities and verification status are recorded in
-[MILESTONES.md](MILESTONES.md).
+Version 0.12.1 qualifies Codex 0.162.0 and Claude Code 2.1.295, aligns the
+shipped CLI compatibility guidance, and keeps internal planning and verification
+artifacts out of the distributed package. See [release notes](RELEASE_NOTES.md)
+and the [optional maintenance tools](#optional-maintenance-tools) for commands.
 
 ## Why this variation?
 
@@ -624,13 +620,35 @@ longer matches.
 
 ### Installed CLI compatibility
 
-The built-in launchers have been checked against **Codex 0.160.0** and **Claude
-Code 2.1.289** on 2026-10-04, including eight live adapter probes. See the
-[qualification record and boundaries](trip-explorer-install/references/cli-qualification.md).
+The built-in launchers target **Codex 0.162.0** and **Claude Code 2.1.295**, the
+latest published versions checked on 2026-10-09 against the
+[OpenAI changelog](https://learn.chatgpt.com/docs/changelog) and
+[Claude Code release](https://github.com/anthropics/claude-code/releases/tag/v2.1.295),
+with version identities confirmed from their official npm packages.
+Both CLIs accept the existing launcher arguments for retained, resumed, fresh,
+and writer calls. No launcher flag changes or model substitutions are required.
+
+Eight live adapter probes on macOS passed on 2026-10-09 and exercised
+retained-session recall, fresh-session separation, read-only restrictions,
+allowed writes, and final-result capture using `gpt-6.1-sol` and
+`claude-fable-5-1`, both at low effort. Codex rejected an actual write attempt;
+Claude reported exactly Read/Grep/Glob in its read-only tool set on both first
+and resumed calls, and the forbidden file remained absent. This is tool-level
+restriction evidence, not independent OS-level write-denial evidence.
+These probes exercised production command
+builders and output collectors; runner receipt/error handling is covered by
+fixture tests. They do not establish compatibility for every model, effort,
+adapter, or operating system.
+Claude 2.1.295 also fixes enforcement of `--tools` and `--restricted` for
+late-registered built-in tools and deprecated tool names, as documented in its
+release notes. The probes above do not independently exercise every such tool.
 These are explicit compatibility targets, not a claim that they remain the
 newest releases. Model names are still selected in each
 project and proven by its live preflight; upgrading the workflow does not
 change those selections or upgrade either CLI.
+Repeat affected profiles' live preflight after changing a CLI executable,
+version, or adapter; the workflow doctor reports drift in recorded runtime
+identity instead of treating older preflight evidence as current.
 
 For a retained role, start the runner without a resume argument and keep its
 completion receipt. On the next invocation, pass that same role's
@@ -688,7 +706,8 @@ tool-output excerpts are bounded and labeled when truncated. Silent model
 computation still has no invented progress indicator. Codex retains its
 ordinary console output. No extra agent process is launched to provide a view.
 
-The compatibility checks cover installed CLI help and fixture execution,
+The compatibility checks combine CLI argument parsing, live adapter probes,
+and fixture execution,
 including early tool visibility, final-result isolation, failure handling, and
 fresh/retained sessions. They do not replace each project's authenticated
 model/authority preflight. A live Claude 2.1.286 read-only trial confirmed that
@@ -737,16 +756,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.12.0
+mkdir -p .local/trip-explorer/upgrade-source/0.12.1
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.12.0/
+      .local/trip-explorer/upgrade-source/0.12.1/
 ```
 
-Replace `0.12.0` with the version you actually downloaded. Then invoke the
+Replace `0.12.1` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -772,10 +791,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.12.0
+  --candidate .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.12.1
 ```
 
 Review `review.md`, `changes.diff`, `final.diff`, and `proposal.json`. The input
@@ -789,8 +808,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.0/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.12.0/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.12.1/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -809,9 +828,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.12.0.zip
+  --output .local/dist/trip-explorer-workflow-0.12.1.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.12.0.zip
+  --verify .local/dist/trip-explorer-workflow-0.12.1.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -823,8 +842,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.12.0/`, then give the extracted
-`trip-explorer-workflow-0.12.0/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.12.1/`, then give the extracted
+`trip-explorer-workflow-0.12.1/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
@@ -991,6 +1010,13 @@ The versioned base covers all package-owned skills and runtime helpers so an
 upgrade can distinguish upstream changes from project customization.
 
 ## Package validation for maintainers
+
+Keep repository-internal plans, research, audits, reviews, and verification
+artifacts under the Git-ignored `.local/` directory. Use `.local/planning/`,
+`.local/research/`, `.local/audits/`, and `.local/reviews/` as appropriate.
+These files are not part of the distributed package. Shipped workflow skills,
+reference guidance, public compatibility information, and release notes remain
+tracked source.
 
 Python is used for this source package's maintainer tests, even though target
 installation itself does not require Python:

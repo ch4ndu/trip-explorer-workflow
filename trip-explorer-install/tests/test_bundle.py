@@ -31,7 +31,6 @@ class BundleTest(unittest.TestCase):
             with zipfile.ZipFile(archive) as bundle:
                 self.assertTrue(all("/.git/" not in name and "/.local/" not in name and "__pycache__" not in name
                                     for name in bundle.namelist()))
-                self.assertIn(f"trip-explorer-workflow-{report['version']}/MILESTONES.md", bundle.namelist())
                 bundle.extractall(root / "extracted")
             package = root / "extracted" / f"trip-explorer-workflow-{report['version']}" / "trip-explorer-install"
             checked = command(str(package / "scripts/validate_package.py"), "--root", str(package))
@@ -119,6 +118,12 @@ class BundleTest(unittest.TestCase):
             for name in ("scripts/.local/private.py", "scripts/secrets.py", "scripts/scratch/private.py",
                          "assets/templates/.local/private.md", "tests/.private.py", "tests/__pycache__/private.py"):
                 target = root / "trip-explorer-install" / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("private fixture data")
+            for name in ("MILESTONES.md", ".local/planning/MILESTONES.md",
+                         ".local/cli-compatibility/cli-qualification-20261004.md",
+                         ".local/research/proposal.md", ".local/audits/report.md", ".local/reviews/review.md"):
+                target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text("private fixture data")
             self.assertFalse(any(data == b"private fixture data" for data in sources(root).values()))

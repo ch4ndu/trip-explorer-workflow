@@ -1,3 +1,17 @@
+# 0.12.1
+
+- Qualify the existing built-in launchers against Codex 0.162.0 and Claude Code
+  2.1.295 on 2026-10-09. All eight live macOS adapter probes passed for exact
+  retained-session recall, fresh-session separation, read-only restrictions,
+  allowed writes, and clean final-result capture, using `gpt-6.1-sol` and
+  `claude-fable-5-1` at low effort. No launcher flag changes were needed.
+- Align the shipped adaptation contract with these CLI targets. Keep each
+  project's exact-profile preflight requirement when runtime identity changes;
+  this update does not upgrade installed CLIs or change model selections.
+- Keep internal milestones, detailed CLI qualification records, and other
+  planning or verification artifacts under ignored `.local/` paths. Exclude
+  them from the offline bundle while retaining public compatibility guidance.
+
 # 0.12.0
 
 - Incorporate the agreed process proposal: plain, evidence-grounded explanations,

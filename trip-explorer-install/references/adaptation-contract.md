@@ -109,7 +109,12 @@ adapter, writes the clean final response, atomic status metadata and completion
 receipt for manager orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
 
-Built-in CLI compatibility targets are Codex 0.159.2 and Claude Code 2.1.286.
+Built-in CLI compatibility targets are Codex 0.162.0 and Claude Code 2.1.295
+(checked 2026-10-09). These are dated targets, not automatic qualification of
+every model or future CLI release. Repeat affected profiles' live preflight
+when the executable, CLI version, or adapter changes; preserve project-selected
+models, efforts, authority, and session contracts. Updating this workflow does
+not install or upgrade either CLI.
 Resume retained calls with `--resume-session <UUID>` from the same logical
 role/profile/lane's completion receipt; pass it through observer `launch` too.
 Fresh verifiers reject resume. Each invocation needs unused result/completion
