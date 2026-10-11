@@ -1,3 +1,16 @@
+# Unreleased
+
+- Qualify the existing built-in launchers against the latest stable Codex
+  0.162.1 and Claude Code 2.1.296 releases checked on 2026-10-11. All eight live
+  macOS adapter probes passed for retained-session recall, fresh-session
+  separation, read-only restrictions, allowed writes, and final-result capture,
+  using `gpt-6.1-sol` and `claude-fable-5-1` at low effort. All eight launcher
+  argument checks passed; no launcher flag changes were needed.
+- Update the public compatibility guidance and shipped adaptation contract.
+  Existing projects still require exact-profile preflight after changing a CLI
+  executable, version, or adapter. This update does not upgrade installed CLIs
+  or change project-selected models.
+
 # 0.12.1
 
 - Qualify the existing built-in launchers against Codex 0.162.0 and Claude Code

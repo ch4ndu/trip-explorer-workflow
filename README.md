@@ -37,9 +37,9 @@ If this is your first installation, follow these sections in order:
 Everything after that is reference material explaining the workflow, role
 harness, provider configuration, and upgrade process in more depth.
 
-Version 0.12.1 qualifies Codex 0.162.0 and Claude Code 2.1.295, aligns the
-shipped CLI compatibility guidance, and keeps internal planning and verification
-artifacts out of the distributed package. See [release notes](RELEASE_NOTES.md)
+The built-in launchers are qualified against Codex 0.162.1 and Claude Code
+2.1.296. CLI compatibility guidance ships with the package; internal planning
+and verification artifacts remain excluded. See [release notes](RELEASE_NOTES.md)
 and the [optional maintenance tools](#optional-maintenance-tools) for commands.
 
 ## Why this variation?
@@ -620,28 +620,29 @@ longer matches.
 
 ### Installed CLI compatibility
 
-The built-in launchers target **Codex 0.162.0** and **Claude Code 2.1.295**, the
-latest published versions checked on 2026-10-09 against the
-[OpenAI changelog](https://learn.chatgpt.com/docs/changelog) and
-[Claude Code release](https://github.com/anthropics/claude-code/releases/tag/v2.1.295),
-with version identities confirmed from their official npm packages.
+The built-in launchers target **Codex 0.162.1** and **Claude Code 2.1.296**, the
+latest stable versions checked on 2026-10-11 against the official npm `latest`
+metadata for [Codex](https://registry.npmjs.org/@openai/codex/latest) and
+[Claude Code](https://registry.npmjs.org/@anthropic-ai/claude-code/latest).
+Claude's version also matches its
+[release notes](https://github.com/anthropics/claude-code/releases/tag/v2.1.296).
 Both CLIs accept the existing launcher arguments for retained, resumed, fresh,
 and writer calls. No launcher flag changes or model substitutions are required.
 
-Eight live adapter probes on macOS passed on 2026-10-09 and exercised
+Eight live adapter probes on macOS passed on 2026-10-11 and exercised
 retained-session recall, fresh-session separation, read-only restrictions,
 allowed writes, and final-result capture using `gpt-6.1-sol` and
 `claude-fable-5-1`, both at low effort. Codex rejected an actual write attempt;
-Claude reported exactly Read/Grep/Glob in its read-only tool set on both first
-and resumed calls, and the forbidden file remained absent. This is tool-level
-restriction evidence, not independent OS-level write-denial evidence.
+Claude reported exactly Read/Grep/Glob with `dontAsk` permission mode on first,
+resumed, and fresh read-only calls, and the forbidden file remained absent.
+This is tool-level restriction evidence, not independent OS-level write-denial
+evidence.
 These probes exercised production command
 builders and output collectors; runner receipt/error handling is covered by
 fixture tests. They do not establish compatibility for every model, effort,
 adapter, or operating system.
-Claude 2.1.295 also fixes enforcement of `--tools` and `--restricted` for
-late-registered built-in tools and deprecated tool names, as documented in its
-release notes. The probes above do not independently exercise every such tool.
+The probes do not independently exercise every built-in tool or deprecated
+tool alias.
 These are explicit compatibility targets, not a claim that they remain the
 newest releases. Model names are still selected in each
 project and proven by its live preflight; upgrading the workflow does not
