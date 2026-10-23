@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.12.1-blue)
+![Version](https://img.shields.io/badge/version-0.12.2-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -37,8 +37,8 @@ If this is your first installation, follow these sections in order:
 Everything after that is reference material explaining the workflow, role
 harness, provider configuration, and upgrade process in more depth.
 
-The built-in launchers are qualified against Codex 0.162.1 and Claude Code
-2.1.296. CLI compatibility guidance ships with the package; internal planning
+The built-in launchers are qualified against Codex 0.164.0 and Claude Code
+2.1.309. CLI compatibility guidance ships with the package; internal planning
 and verification artifacts remain excluded. See [release notes](RELEASE_NOTES.md)
 and the [optional maintenance tools](#optional-maintenance-tools) for commands.
 
@@ -620,16 +620,14 @@ longer matches.
 
 ### Installed CLI compatibility
 
-The built-in launchers target **Codex 0.162.1** and **Claude Code 2.1.296**, the
-latest stable versions checked on 2026-10-11 against the official npm `latest`
-metadata for [Codex](https://registry.npmjs.org/@openai/codex/latest) and
-[Claude Code](https://registry.npmjs.org/@anthropic-ai/claude-code/latest).
-Claude's version also matches its
-[release notes](https://github.com/anthropics/claude-code/releases/tag/v2.1.296).
+The built-in launchers target **Codex 0.164.0** and **Claude Code 2.1.309**, the
+latest stable versions checked on 2026-10-23 against the official release
+metadata for [Codex](https://github.com/openai/codex/releases/tag/rust-v0.164.0)
+and [Claude Code](https://github.com/anthropics/claude-code/releases/tag/v2.1.309).
 Both CLIs accept the existing launcher arguments for retained, resumed, fresh,
 and writer calls. No launcher flag changes or model substitutions are required.
 
-Eight live adapter probes on macOS passed on 2026-10-11 and exercised
+Eight live adapter probes on macOS passed on 2026-10-23 and exercised
 retained-session recall, fresh-session separation, read-only restrictions,
 allowed writes, and final-result capture using `gpt-6.1-sol` and
 `claude-fable-5-1`, both at low effort. Codex rejected an actual write attempt;
@@ -757,16 +755,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.12.1
+mkdir -p .local/trip-explorer/upgrade-source/0.12.2
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.12.1/
+      .local/trip-explorer/upgrade-source/0.12.2/
 ```
 
-Replace `0.12.1` with the version you actually downloaded. Then invoke the
+Replace `0.12.2` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -792,10 +790,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.12.1
+  --candidate .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.12.2
 ```
 
 Review `review.md`, `changes.diff`, `final.diff`, and `proposal.json`. The input
@@ -809,8 +807,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.1/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.12.1/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.12.2/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -829,9 +827,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.12.1.zip
+  --output .local/dist/trip-explorer-workflow-0.12.2.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.12.1.zip
+  --verify .local/dist/trip-explorer-workflow-0.12.2.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -843,8 +841,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.12.1/`, then give the extracted
-`trip-explorer-workflow-0.12.1/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.12.2/`, then give the extracted
+`trip-explorer-workflow-0.12.2/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.

@@ -1,7 +1,7 @@
-# Unreleased
+# 0.12.2
 
 - Qualify the existing built-in launchers against the latest stable Codex
-  0.162.1 and Claude Code 2.1.296 releases checked on 2026-10-11. All eight live
+  0.164.0 and Claude Code 2.1.309 releases checked on 2026-10-23. All eight live
   macOS adapter probes passed for retained-session recall, fresh-session
   separation, read-only restrictions, allowed writes, and final-result capture,
   using `gpt-6.1-sol` and `claude-fable-5-1` at low effort. All eight launcher

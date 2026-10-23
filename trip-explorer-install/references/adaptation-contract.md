@@ -109,8 +109,8 @@ adapter, writes the clean final response, atomic status metadata and completion
 receipt for manager orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
 
-Built-in CLI compatibility targets are Codex 0.162.1 and Claude Code 2.1.296
-(checked 2026-10-11). These are dated targets, not automatic qualification of
+Built-in CLI compatibility targets are Codex 0.164.0 and Claude Code 2.1.309
+(checked 2026-10-23). These are dated targets, not automatic qualification of
 every model or future CLI release. Repeat affected profiles' live preflight
 when the executable, CLI version, or adapter changes; preserve project-selected
 models, efforts, authority, and session contracts. Updating this workflow does
