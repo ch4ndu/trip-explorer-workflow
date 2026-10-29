@@ -109,14 +109,38 @@ adapter, writes the clean final response, atomic status metadata and completion
 receipt for manager orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
 
-Built-in CLI compatibility targets are Codex 0.164.0 and Claude Code 2.1.309
-(checked 2026-10-23). These are dated targets, not automatic qualification of
-every model or future CLI release. Repeat affected profiles' live preflight
-when the executable, CLI version, or adapter changes; preserve project-selected
-models, efforts, authority, and session contracts. Updating this workflow does
-not install or upgrade either CLI.
-Resume retained calls with `--resume-session <UUID>` from the same logical
+CLI compatibility is capability-based. Codex 0.165.0 and Claude Code 2.1.312
+(checked 2026-10-29) are tested snapshots, not an allowlist, minimum, or maximum.
+Eight live macOS probes passed using `gpt-6.1-sol` at low effort and
+`claude-opus-5-5` at max effort. An initial Fable probe hit its provider quota;
+Fable on the latest Claude CLI remains unqualified by this run.
+An unlisted version is eligible when its selected adapter passes exact-profile
+preflight for model acceptance, enforced authority, required session behavior,
+and clean final-result capture. No guarantee covers every past or future CLI:
+missing capabilities or incompatible invocation/output formats require a
+qualified native-agent mechanism or structured custom CLI adapter selected
+through the existing configuration process. Never silently remove authority
+flags, substitute profiles, or retry a failed call to make it work.
+
+At task start, compare CLI profiles' selected executable canonical identity,
+CLI version, and adapter fingerprint with recorded preflight evidence, using
+the optional workflow doctor or equivalent host checks; custom CLIs use their
+documented safe identity check. Native profiles record available host identity
+as `native_runtime_identity` and the same adapter fingerprint; disclose absent
+stable identity rather than inventing it or a version command. The manager
+compares available host evidence and assesses native continuity. An absent
+stable identifier alone is not drift or failed capability evidence, but must
+not be presented as verified continuity.
+The role runner validates stored profile receipts but does not automatically
+check the installed CLI version. Missing required CLI identity, runtime drift,
+or unestablished native continuity requires affected profiles' live preflight
+before reuse; drift invalidates prior proof, not the CLI version's eligibility.
+Preserve project-selected models, efforts, authority, and session
+contracts. Updating this workflow does not install or upgrade either CLI.
+Resume built-in retained calls with `--resume-session <UUID>` from the same logical
 role/profile/lane's completion receipt; pass it through observer `launch` too.
+Custom retained calls require the independently verified handoff procedure
+documented during init; the generic runner does not discover their first session ID.
 Fresh verifiers reject resume. Each invocation needs unused result/completion
 paths. Claude retained calls persist; its read-only roles use restricted mode,
 safe mode, strict MCP configuration, and only Read/Grep/Glob tools with no
@@ -142,8 +166,11 @@ directory, defaulting to `.agents/skills` for older manifests.
 Run reports use matching final receipts as authority; missing terminal evidence
 is unknown and never authorizes retry. Status and usage metadata exclude raw
 messages and tool arguments. Cumulative Claude usage is attributed once per
-compatible session; unsupported metrics remain unknown. cmux completion notices
-are attempted once for an explicit workspace after the receipt exists, without
-changing the role outcome or waking a manager. The optional acceptance checker
+compatible session. Older or custom CLI output must establish whether usage is
+per invocation or cumulative before totals are interpreted; otherwise report
+those metrics as unknown rather than applying unproven accounting semantics.
+cmux completion notices are attempted once for an explicit workspace after the
+receipt exists, without changing the role outcome or waking a manager. The
+optional acceptance checker
 distinguishes requested-outcome evidence from builds/tests and checks scoped
 freshness; it never substitutes for manager review or completion.

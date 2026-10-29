@@ -1,3 +1,22 @@
+# 0.12.3
+
+- Qualify the unchanged built-in launchers against Codex 0.165.0 and Claude
+  Code 2.1.312, the latest stable releases checked on 2026-10-29. All eight
+  selected live macOS probes passed for retained recall, exact resume, fresh
+  isolation, read-only restrictions, allowed writes, and clean result capture
+  using `gpt-6.1-sol` at low effort and `claude-opus-5-5` at max effort.
+  The initial Fable attempt hit its provider quota; the user selected Opus/max
+  for a separate Claude qualification. No Fable qualification is claimed for
+  the latest CLI, and no project model selection or CLI installation changed.
+- Make CLI compatibility explicitly capability-based across setup, execution,
+  upgrades, and public guidance. Dated tested versions are evidence snapshots,
+  not a version allowlist. Compatible unlisted releases can pass exact-profile
+  preflight without a workflow package update.
+- Require the manager to check runtime identity before reusing saved preflight;
+  preserve drift detection and all authority, model, session, and final-result
+  requirements. Document native/custom adapter alternatives, the custom
+  first-session handoff limitation, and unproven usage-accounting semantics.
+
 # 0.12.2
 
 - Qualify the existing built-in launchers against the latest stable Codex

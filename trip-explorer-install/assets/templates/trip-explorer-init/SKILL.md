@@ -64,6 +64,15 @@ model, effort when supported, optional service tier, authority, and session
 behavior. Put a source-backed recommendation first, but never select it
 silently.
 
+Compatibility follows capabilities rather than a CLI version allowlist.
+Published versions are dated tested snapshots, not minimums or maximums;
+unlisted versions may qualify through the same exact-profile preflight. If a
+built-in adapter's flags or output contract are unavailable, offer a qualified
+native-agent mechanism or structured custom CLI adapter through these role
+choices. Never silently drop authority flags, substitute a profile, or retry a
+failed invocation. A CLI that cannot enforce the required contracts cannot
+serve that role, regardless of its version.
+
 The required contracts are fixed:
 
 | Role | Authority | Session |
@@ -84,6 +93,14 @@ argument array; prohibit shell strings, `eval`, command substitutions, secret
 values, and placeholders other than `{project}`, `{prompt_file}`,
 `{result_file}`, `{completion_file}`, `{model}`, `{effort}`,
 `{service_tier}`, `{session_id}`, and `{authority}`.
+
+Custom argument templates alone cannot parse arbitrary provider output or
+discover the first native session ID. The generic runner leaves that ID unset
+on a first custom call. A custom wrapper must supply a clean result and a
+documented manager procedure for an independently verifiable exact-session
+handoff before resume; an argument placeholder or model self-report is not
+session evidence. Prove that procedure in preflight. Without it, the custom
+adapter cannot qualify for a retained role.
 
 ## Invocation preflight
 
@@ -113,6 +130,11 @@ For each unique profile:
    probe fresh without a resume identity. Record the installed CLI version
    separately from model evidence; help/flag acceptance alone is not a live
    model, authority, or session qualification.
+7. Require a clean final result and trustworthy completion/session identity
+   through the selected adapter. For older or custom output formats, establish
+   whether reported usage is per invocation or cumulative before interpreting
+   totals; otherwise keep those metrics unknown. Usage availability is not a
+   prerequisite for role execution.
 
 Normalize successful evidence in `preflight.json`: result, nonce match,
 profile ids, adapter, provider, model, model evidence, effort, service tier when
@@ -127,6 +149,14 @@ with sorted keys, compact separators `(',', ':')`, and ASCII escaping
 (`ensure_ascii=True`), with **no trailing newline**. These identify the proven
 runtime for later doctor checks; missing or alias-only older evidence remains
 unverified and requires canonical identity at the next affected preflight.
+For native-agent profiles, record the same `adapter_sha256` and the available
+host-reported runtime identity in the receipt's `native_runtime_identity`.
+If the host exposes no stable identity, record that limitation explicitly;
+never invent a version command or identity. The manager owns native continuity
+assessment: compare available host evidence at task start, and repeat affected
+preflight when runtime drift is reported or continuity cannot be established.
+A missing stable identifier alone does not prove drift or a failed capability
+probe; describe the limitation without claiming verified runtime continuity.
 
 When Python is available, this optional snippet uses the staged package's
 published helpers for builtin CLI identity. Replace the package path, adapter

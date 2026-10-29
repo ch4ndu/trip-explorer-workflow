@@ -50,12 +50,12 @@ comparison without executing candidate code or changing the active installation:
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
   --project /path/to/project \
   --candidate /path/to/trip-explorer-install \
-  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.2
+  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.3
 ```
 
 The complete candidate must include `runtime-files.json`. For an already staged
 generic tree, replace `--candidate` with `--new-base /path/to/new-base
---target-version 0.12.2`. Use the candidate's actual version and a fresh output
+--target-version 0.12.3`. Use the candidate's actual version and a fresh output
 directory. Missing or unverifiable old bases require explicit migration, never
 an assumed three-way merge. The optional manifest `skills_root` identifies the
 host's skill directory; its default is `.agents/skills`.
@@ -87,7 +87,7 @@ Generate a new preview from the same source package and add these arguments:
 ```sh
 --resolved-candidate /path/to/project/.local/reconciled-workflow \
 --resolutions /path/to/project/.local/resolutions.json \
---output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.2-resolved
+--output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.3-resolved
 ```
 
 Replace the original `--output`; do not pass it twice. The helper requires a
@@ -106,9 +106,27 @@ producer, not a prerequisite or a separate approval authority.
 
 If the staged version needs new configuration fields, show an exact config or
 adapter patch and identify affected profiles. Never change selected providers,
-models, efforts, authorities, or session modes automatically. Re-run live
-preflight only for profiles affected by an approved adapter/schema change, and
-require success before activation.
+models, efforts, authorities, or session modes automatically. Compare current
+runtime identity with saved preflight evidence using the optional workflow
+doctor or equivalent host checks, including the custom adapter's documented
+safe identity check when applicable. For native profiles compare the available
+host identity and adapter fingerprint, disclose missing stable identity, and
+assess continuity as described in [init preflight](../trip-explorer-init/SKILL.md#invocation-preflight).
+Re-run live preflight only for profiles affected by an approved adapter/schema
+change, unverified required identity, executable/CLI-version or native-runtime
+drift, or unestablished native continuity, under existing live-call
+authorization, and require success before activation. An absent stable native
+identifier alone is not evidence of drift; do not invent a version check.
+
+Published CLI versions are tested snapshots, not an allowlist or version range.
+An unlisted version can qualify through the same exact-profile capability
+checks. A changed version invalidates saved proof without making the release
+intrinsically unsupported. If the built-in interface is incompatible, propose
+a native-agent or custom CLI adapter through the existing configuration process;
+do not silently remove authority flags, substitute profiles, or retry calls.
+Retain exact-model acceptance, enforced authority, retained/fresh session
+contracts, and clean-result capture. Treat older or custom usage metrics as
+unknown unless their accounting semantics are established.
 
 Present installed and target versions, package actions, preserved project-owned
 paths, conflicts, config migrations, profiles requiring re-probe, validation
@@ -125,7 +143,7 @@ with no unresolved conflicts, run:
 
 ```sh
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
-  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.12.2/proposal.json
+  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.12.3/proposal.json
 ```
 
 The helper fails on source or artifact drift and on unresolved conflicts. If

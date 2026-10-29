@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.12.2-blue)
+![Version](https://img.shields.io/badge/version-0.12.3-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -37,10 +37,12 @@ If this is your first installation, follow these sections in order:
 Everything after that is reference material explaining the workflow, role
 harness, provider configuration, and upgrade process in more depth.
 
-The built-in launchers are qualified against Codex 0.164.0 and Claude Code
-2.1.309. CLI compatibility guidance ships with the package; internal planning
-and verification artifacts remain excluded. See [release notes](RELEASE_NOTES.md)
-and the [optional maintenance tools](#optional-maintenance-tools) for commands.
+CLI compatibility is capability-based: there is no built-in version allowlist.
+Use a built-in, native-agent, or custom CLI adapter that passes the selected
+profiles' live preflight. Dated [tested CLI snapshots](#installed-cli-compatibility)
+record evidence, not a fixed list of permitted releases. See
+[release notes](RELEASE_NOTES.md) and the
+[optional maintenance tools](#optional-maintenance-tools) for commands.
 
 ## Why this variation?
 
@@ -620,17 +622,71 @@ longer matches.
 
 ### Installed CLI compatibility
 
-The built-in launchers target **Codex 0.164.0** and **Claude Code 2.1.309**, the
-latest stable versions checked on 2026-10-23 against the official release
-metadata for [Codex](https://github.com/openai/codex/releases/tag/rust-v0.164.0)
-and [Claude Code](https://github.com/anthropics/claude-code/releases/tag/v2.1.309).
+The workflow admits **capabilities proven by exact-profile preflight**, not
+version numbers. Neither the role resolver nor the built-in runner has a CLI
+version allowlist, minimum, or maximum. An unlisted release can use the existing
+adapter without a workflow release when it preserves the required interface and
+passes the same preflight. A version change makes saved runtime evidence stale;
+it does not by itself mean that the new version is unsupported.
+
+| Available interface | How to follow the workflow |
+| --- | --- |
+| Codex or Claude accepts the built-in invocation and result contract | Use the built-in adapter and qualify the exact selected profiles. |
+| Another CLI, or a version with different arguments/output | Configure a structured custom CLI adapter and prove the same role capabilities and clean-result contract. |
+| The host supplies suitable native agents | Use a native-agent adapter and prove authority, exact model selection, retained continuity, and fresh verification through the host. |
+| No available adapter can enforce a required role capability | Stop that role and report the missing capability; select a capable setup with the user before proceeding. |
+
+Every participating setup must preserve enforced read-only review,
+workspace-write implementation, exact retained-session resume, fresh final
+verification, the selected model/options, and trustworthy completion and final
+results. Help output and a successful nonce response alone cannot prove all of
+these. Do not accommodate a CLI by dropping authority flags, treating a prompt
+as a permission boundary, silently substituting models, or retrying an ambiguous
+invocation. Custom adapters can translate a different interface; they cannot
+create missing provider capabilities.
+
+Structured argument arrays alone do not parse arbitrary output or discover a
+custom CLI's first session ID. The generic runner's first custom completion
+receipt leaves `native_session_id` unset. A custom adapter/wrapper must deliver
+a clean result and a separately verifiable exact-session handoff through a
+documented manager procedure. Without that evidence it cannot qualify for a
+retained role; a model's claim that it remembers a session is insufficient.
+
+Before reusing saved CLI preflight at task start, compare the current executable,
+CLI version, and adapter fingerprint with its recorded identity. Use the
+[workflow doctor](#diagnose-an-installation) or equivalent host checks; the
+runner validates stored profile receipts but does not automatically perform
+this live identity comparison. Repeat affected profiles' live preflight when
+identity or profile settings change. This retains evidence freshness without
+requiring a package update for each CLI release. Native agents use available
+host-reported identity and adapter fingerprints; disclose unavailable stable
+identity and requalify when runtime continuity cannot be established.
+
+There is no guarantee for **all past and future versions**. Providers can change
+flags, session semantics, permission enforcement, result schemas, or remove a
+required feature. Optional usage reporting has its own contract: the built-in
+Claude collector assumes session-cumulative `modelUsage` and cost (documented
+for Claude Code 2.1.277 onward). An older or different interface needs separately
+established accounting semantics; otherwise treat those metrics as unknown,
+rather than trusting totals inferred from the current collector.
+
+#### Latest tested snapshot
+
+The built-in launchers were qualified against **Codex 0.165.0** and
+**Claude Code 2.1.312**, the latest stable versions checked on 2026-10-29 against
+the official release metadata for
+[Codex](https://github.com/openai/codex/releases/tag/rust-v0.165.0) and
+[Claude Code](https://github.com/anthropics/claude-code/releases/tag/v2.1.312).
 Both CLIs accept the existing launcher arguments for retained, resumed, fresh,
 and writer calls. No launcher flag changes or model substitutions are required.
 
-Eight live adapter probes on macOS passed on 2026-10-23 and exercised
+Eight live adapter probes on macOS passed on 2026-10-29 and exercised
 retained-session recall, fresh-session separation, read-only restrictions,
-allowed writes, and final-result capture using `gpt-6.1-sol` and
-`claude-fable-5-1`, both at low effort. Codex rejected an actual write attempt;
+allowed writes, and final-result capture using `gpt-6.1-sol` at low effort and
+`claude-opus-5-5` at max effort. The initial `claude-fable-5-1` attempt stopped
+at a provider quota limit; Opus/max was explicitly selected for the separate
+Claude qualification. This does not qualify Fable on Claude Code 2.1.312.
+Codex rejected an actual write attempt;
 Claude reported exactly Read/Grep/Glob with `dontAsk` permission mode on first,
 resumed, and fresh read-only calls, and the forbidden file remained absent.
 This is tool-level restriction evidence, not independent OS-level write-denial
@@ -641,15 +697,15 @@ fixture tests. They do not establish compatibility for every model, effort,
 adapter, or operating system.
 The probes do not independently exercise every built-in tool or deprecated
 tool alias.
-These are explicit compatibility targets, not a claim that they remain the
-newest releases. Model names are still selected in each
+These are dated tested snapshots, not an exclusive support list or a claim that
+they remain the newest releases. Model names are still selected in each
 project and proven by its live preflight; upgrading the workflow does not
 change those selections or upgrade either CLI.
 Repeat affected profiles' live preflight after changing a CLI executable,
 version, or adapter; the workflow doctor reports drift in recorded runtime
 identity instead of treating older preflight evidence as current.
 
-For a retained role, start the runner without a resume argument and keep its
+For a built-in retained role, start the runner without a resume argument and keep its
 completion receipt. On the next invocation, pass that same role's
 `native_session_id` as `--resume-session <UUID>` to either
 `cmux_role_runner.py` or `cmux_observer.py launch`. Always use new result and
@@ -755,16 +811,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.12.2
+mkdir -p .local/trip-explorer/upgrade-source/0.12.3
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.12.2/
+      .local/trip-explorer/upgrade-source/0.12.3/
 ```
 
-Replace `0.12.2` with the version you actually downloaded. Then invoke the
+Replace `0.12.3` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -790,10 +846,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.12.2
+  --candidate .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.12.3
 ```
 
 Review `review.md`, `changes.diff`, `final.diff`, and `proposal.json`. The input
@@ -807,8 +863,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.2/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.12.2/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.12.3/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -827,9 +883,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.12.2.zip
+  --output .local/dist/trip-explorer-workflow-0.12.3.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.12.2.zip
+  --verify .local/dist/trip-explorer-workflow-0.12.3.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -841,8 +897,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.12.2/`, then give the extracted
-`trip-explorer-workflow-0.12.2/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.12.3/`, then give the extracted
+`trip-explorer-workflow-0.12.3/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.

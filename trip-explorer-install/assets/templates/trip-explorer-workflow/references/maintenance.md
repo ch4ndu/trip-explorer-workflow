@@ -41,7 +41,7 @@ proposal even when the older installed runtime lacks it:
 ```sh
 python3 /path/to/new/trip-explorer-install/scripts/upgrade_preview.py \
   --project . --candidate /path/to/new/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.12.2
+  --output .local/trip-explorer/upgrade-preview/0.12.3
 ```
 
 Review `proposal.json`, `changes.diff` (old-to-active and old-to-incoming),
