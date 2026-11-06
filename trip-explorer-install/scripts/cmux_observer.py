@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -45,20 +46,57 @@ def cmux_command(
     )
 
 
-def available(mode: str) -> tuple[str | None, str | None]:
+def available(mode: str, diagnostics: dict | None = None) -> tuple[str | None, str | None]:
+    details = diagnostics if diagnostics is not None else {}
     selected = os.environ.get("TRIP_CMUX", mode).lower()
+    details.update(mode=selected, sandbox=os.environ.get("CODEX_SANDBOX"),
+                   workspace=os.environ.get("CMUX_WORKSPACE_ID"),
+                   surface=os.environ.get("CMUX_SURFACE_ID"))
     if selected == "off":
         return None, "disabled"
     binary = shutil.which("cmux")
+    details["executable"] = binary
     if binary is None:
         return None, "cmux-not-installed"
     try:
         ping = cmux_command(binary, "ping")
-    except (OSError, subprocess.TimeoutExpired):
-        return None, "cmux-unreachable"
-    if ping.returncode != 0:
-        return None, "cmux-unreachable"
-    return binary, None
+    except subprocess.TimeoutExpired:
+        details["timeout_seconds"] = 5
+        return None, "cmux-probe-timeout"
+    except OSError as error:
+        details.update(error_type=type(error).__name__, errno=error.errno)
+        return None, "cmux-access-denied" if isinstance(error, PermissionError) else "cmux-exec-failed"
+    details.update(exit_code=ping.returncode, stderr=compact(ping.stderr or "", MAX_MESSAGE))
+    if ping.returncode == 0:
+        return binary, None
+    # The CLI can report "no live socket" when Seatbelt denied connect().
+    # Inspect only known local socket paths, without sending any commands.
+    explicit = os.environ.get("CMUX_SOCKET_PATH")
+    candidates = [Path(explicit)] if explicit else [
+        Path.home() / ".local/state/cmux/cmux.sock", Path("/tmp/cmux.sock"),
+        Path.home() / f".local/state/cmux/cmux-{os.getuid()}.sock",
+        Path(f"/tmp/cmux-{os.getuid()}.sock"),
+    ]
+    details["sockets"] = []
+    denied = False
+    for path in candidates:
+        entry = {"path": str(path)}
+        details["sockets"].append(entry)
+        try:
+            entry["present"] = path.is_socket()
+            if entry["present"]:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                    connection.settimeout(1)
+                    connection.connect(str(path))
+                entry["connect"] = "accepted"
+        except OSError as error:
+            entry.update(error_type=type(error).__name__, errno=error.errno)
+            denied = denied or isinstance(error, PermissionError)
+    message = (ping.stderr or "").lower()
+    if denied or any(word in message for word in ("access denied", "permission denied", "operation not permitted")):
+        return None, "cmux-access-denied"
+    # A read error alone does not prove an ACL rejection or a stopped server.
+    return None, "cmux-connection-failed"
 
 
 def workspace_arguments(workspace: str | None) -> list[str]:
@@ -68,22 +106,6 @@ def workspace_arguments(workspace: str | None) -> list[str]:
 def parse_workspace(output: str) -> str | None:
     match = WORKSPACE_PATTERN.search(output)
     return match.group(1) if match else None
-
-
-def invocation_workspace(binary: str) -> tuple[str | None, str | None]:
-    workspace = os.environ.get("CMUX_WORKSPACE_ID")
-    if workspace:
-        return workspace, "cmux-environment"
-    if os.environ.get("CMUX_CODEX_HOOKS_DISABLED") != "1":
-        return None, None
-    try:
-        command = cmux_command(binary, "current-workspace")
-    except (OSError, subprocess.TimeoutExpired):
-        return None, None
-    workspace = parse_workspace(command.stdout)
-    if command.returncode != 0 or not workspace:
-        return None, None
-    return workspace, "hook-disabled-current-workspace"
 
 
 def open_role_pane(binary: str, workspace: str) -> tuple[str | None, str | None]:
@@ -200,8 +222,13 @@ def notify_completion(completion_file: Path, workspace: str, *, mode: str = "aut
 def start(args: argparse.Namespace, binary: str) -> int:
     workspace = args.workspace
     operation_mode = "explicit-workspace" if workspace else None
-    if not workspace:
-        workspace, operation_mode = invocation_workspace(binary)
+    if not workspace and not args.new_workspace:
+        workspace = os.environ.get("CMUX_WORKSPACE_ID")
+        operation_mode = "cmux-environment" if workspace else None
+    if workspace and parse_workspace(workspace) != workspace:
+        return result(False, reason="invalid-workspace")
+    if not workspace and not args.new_workspace:
+        return result(False, reason="workspace-required")
     created = False
     if not workspace:
         command = cmux_command(
@@ -284,12 +311,15 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("auto", "on", "off"), default="auto")
     subparsers = parser.add_subparsers(dest="action", required=True)
+    subparsers.add_parser("probe", help="Read-only connectivity diagnostics; never creates workspaces or launches roles")
 
     start_parser = subparsers.add_parser("start")
     start_parser.add_argument("--context", required=True)
     start_parser.add_argument("--project", required=True, type=Path)
     start_parser.add_argument("--ledger", type=Path)
-    start_parser.add_argument("--workspace")
+    start_target = start_parser.add_mutually_exclusive_group()
+    start_target.add_argument("--workspace")
+    start_target.add_argument("--new-workspace", action="store_true")
 
     emit_parser = subparsers.add_parser("emit")
     emit_parser.add_argument("--workspace")
@@ -321,9 +351,12 @@ def main() -> int:
         return result(False, reason="invalid-context")
     if getattr(args, "progress", None) is not None and not 0.0 <= args.progress <= 1.0:
         return result(False, reason="invalid-progress")
-    binary, reason = available(args.mode)
+    diagnostics: dict = {}
+    binary, reason = available(args.mode, diagnostics)
+    if args.action == "probe":
+        return result(binary is not None, reason=reason, diagnostics=diagnostics)
     if binary is None:
-        return result(False, reason=reason)
+        return result(False, reason=reason, diagnostics=diagnostics)
     if args.action == "start":
         return start(args, binary)
     if args.action == "launch":

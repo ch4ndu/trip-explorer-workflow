@@ -24,6 +24,7 @@ REQUIRED = (
     "assets/templates/trip-explorer-workflow/references/maintenance.md",
     "assets/templates/trip-explorer-workflow/references/guidance-quality.md",
     "assets/templates/trip-explorer-workflow/references/behavior-testing.md",
+    "assets/templates/trip-explorer-workflow/references/cmux-recovery.md",
 )
 REQUIRED_RUNTIME = {"cmux_observer.py", "cmux_role_runner.py", "claude_console.py", "role_config.py",
                     "validate_installed.py", "workflow_doctor.py", "upgrade_preview.py", "run_report.py", "check_evidence.py"}

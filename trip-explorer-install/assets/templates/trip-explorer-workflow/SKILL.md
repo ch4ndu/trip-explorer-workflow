@@ -159,15 +159,13 @@ The ledger and normal workflow always operate without cmux. Read
 `observability.cmux`; `TRIP_CMUX=auto|on|off` may override it. Invoke
 `.agents/trip-explorer/bin/cmux_observer.py` best-effort at workflow start,
 role launches, phase changes, and terminal handoff. Record its returned
-workspace and disabled reason in the ledger. Any missing executable,
-unreachable socket, timeout, malformed response, or command failure falls back
-to direct collaboration and never blocks, retries, changes, or completes work.
+workspace and diagnostics in the ledger. Visibility failures do not decide
+engineering state. Resolve blocked startup as below before choosing fallback;
+never repeat an ambiguous role delivery.
 
-When invoked from a cmux terminal, operate in-place in that workspace. Use
-`CMUX_WORKSPACE_ID` normally. When `CMUX_CODEX_HOOKS_DISABLED=1` removes the
-normal hook environment, resolve `cmux current-workspace` and report
-`hook-disabled-current-workspace`. Create an unfocused TRIP workspace only when
-neither invocation signal is present.
+Before selecting the cmux route, follow [access and workspace recovery](references/cmux-recovery.md):
+run the read-only probe, resolve permitted host access, and preserve the explicit
+originating workspace. Missing terminal context must not create a workspace.
 
 Use one cmux workspace with the manager pane plus one unfocused plain terminal
 pane per active role. Launch each role through `cmux_observer.py launch`, which

@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.12.3-blue)
+![Version](https://img.shields.io/badge/version-0.12.4-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -452,8 +452,13 @@ thread merely to get through setup.
 
 ### cmux is missing or unavailable
 
-Nothing is wrong with the workflow. `auto` and `on` fall back to direct role
-invocation; select `off` later if you do not want future cmux probes.
+Run `python3 .agents/trip-explorer/bin/cmux_observer.py --mode auto probe`.
+It reports connectivity evidence without creating workspaces or launching roles.
+An installed cmux can be inaccessible because of the tool sandbox or cmux's
+process-ancestry access policy. `auto` and `on` use the same probe; `on` does not
+bypass access controls. Follow the [workflow recovery contract](trip-explorer-install/assets/templates/trip-explorer-workflow/SKILL.md#optional-cmux-role-consoles)
+for an approved host-side probe, explicit originating workspace, and safe fallback.
+Recovery never changes cmux settings automatically. Use `off` to skip probes.
 
 ### Setup reports a partial installation
 
@@ -811,16 +816,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.12.3
+mkdir -p .local/trip-explorer/upgrade-source/0.12.4
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.12.3/
+      .local/trip-explorer/upgrade-source/0.12.4/
 ```
 
-Replace `0.12.3` with the version you actually downloaded. Then invoke the
+Replace `0.12.4` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -846,10 +851,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.12.3
+  --candidate .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.12.4
 ```
 
 Review `review.md`, `changes.diff`, `final.diff`, and `proposal.json`. The input
@@ -863,8 +868,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.3/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.12.3/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.12.4/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -883,9 +888,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.12.3.zip
+  --output .local/dist/trip-explorer-workflow-0.12.4.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.12.3.zip
+  --verify .local/dist/trip-explorer-workflow-0.12.4.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -897,8 +902,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.12.3/`, then give the extracted
-`trip-explorer-workflow-0.12.3/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.12.4/`, then give the extracted
+`trip-explorer-workflow-0.12.4/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
@@ -1027,8 +1032,9 @@ package retains optional helpers for maintainers and hosts that want:
 - optional cmux panes showing Codex's ordinary console and Claude's public
   activity events.
 
-The cmux mode defaults to `auto`. Missing or failing cmux falls back to direct
-agent invocation and never blocks, retries, changes, or completes workflow work.
+The cmux mode defaults to `auto`. Diagnose blocked access using the
+[recovery contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/cmux-recovery.md)
+before selecting direct invocation. Visibility never decides workflow completion.
 Role panes are passive observation surfaces; the user continues interacting
 with the manager. cmux does not own workflow state.
 

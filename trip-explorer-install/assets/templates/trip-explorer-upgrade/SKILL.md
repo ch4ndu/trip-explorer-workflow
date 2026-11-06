@@ -50,12 +50,12 @@ comparison without executing candidate code or changing the active installation:
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
   --project /path/to/project \
   --candidate /path/to/trip-explorer-install \
-  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.3
+  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.4
 ```
 
 The complete candidate must include `runtime-files.json`. For an already staged
 generic tree, replace `--candidate` with `--new-base /path/to/new-base
---target-version 0.12.3`. Use the candidate's actual version and a fresh output
+--target-version 0.12.4`. Use the candidate's actual version and a fresh output
 directory. Missing or unverifiable old bases require explicit migration, never
 an assumed three-way merge. The optional manifest `skills_root` identifies the
 host's skill directory; its default is `.agents/skills`.
@@ -87,7 +87,7 @@ Generate a new preview from the same source package and add these arguments:
 ```sh
 --resolved-candidate /path/to/project/.local/reconciled-workflow \
 --resolutions /path/to/project/.local/resolutions.json \
---output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.3-resolved
+--output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.4-resolved
 ```
 
 Replace the original `--output`; do not pass it twice. The helper requires a
@@ -143,7 +143,7 @@ with no unresolved conflicts, run:
 
 ```sh
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
-  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.12.3/proposal.json
+  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.12.4/proposal.json
 ```
 
 The helper fails on source or artifact drift and on unresolved conflicts. If

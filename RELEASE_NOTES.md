@@ -1,3 +1,18 @@
+# 0.12.4
+
+- Diagnose cmux access failures with a read-only `probe` command. Preserve
+  executable, exit code, bounded stderr, timeout, socket access evidence, and
+  workspace context instead of reporting every failure as unavailable.
+- Distinguish sandbox denial from host-side connection failure. Document the
+  approved host execution path and explicit opt-in to same-user automation for
+  daemon-backed clients; retain role sandboxes and project-selected models.
+- Require a verified workspace or explicit `start --new-workspace`. Missing
+  terminal context no longer selects the focused workspace or creates a separate
+  workspace implicitly, including hook-disabled sessions.
+- Verify the repair with 34 focused observer, package, and bundle tests and live
+  macOS connectivity and pane-control checks. The live check did not launch a
+  provider role. The workflow does not change cmux access settings automatically.
+
 # 0.12.3
 
 - Qualify the unchanged built-in launchers against Codex 0.165.0 and Claude
