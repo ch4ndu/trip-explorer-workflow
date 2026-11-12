@@ -41,10 +41,12 @@ proposal even when the older installed runtime lacks it:
 ```sh
 python3 /path/to/new/trip-explorer-install/scripts/upgrade_preview.py \
   --project . --candidate /path/to/new/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.12.4
+  --output .local/trip-explorer/upgrade-preview/0.13.0
 ```
 
-Review `proposal.json`, `changes.diff` (old-to-active and old-to-incoming),
+The preview follows `reports.format`; use `--report-format md|html` for a newly
+selected preference or a legacy installation without one. Review its `review.md`
+or `review.html`, `proposal.json`, `changes.diff` (old-to-active and old-to-incoming),
 `final.diff` (active-to-proposed and incoming-to-proposed), and all conflicts.
 Final comparisons are unavailable until a complete candidate exists. The helper binds
 the old base, active customization, protected state, and new candidate to

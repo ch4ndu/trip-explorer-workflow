@@ -22,7 +22,7 @@ MAX_BUNDLE_BYTES = 32 * 1024 * 1024
 TOP_FILES = ("README.md", "VERSION", "RELEASE_NOTES.md")
 PACKAGE_FILES = ("SKILL.md", "VERSION", "runtime-files.json")
 TREES = {
-    "agents": {".yaml"}, "assets/templates": {".md", ".yaml", ".json"},
+    "agents": {".yaml"}, "assets/templates": {".md", ".yaml", ".json", ".html"},
     "references": {".md"}, "scripts": {".py"}, "tests": {".py"},
 }
 

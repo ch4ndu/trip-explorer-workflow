@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import hashlib
+import html
 import json
 import re
 import shutil
@@ -362,7 +363,8 @@ def inspect_resolution(resolved: Path, reasons: Path, entries: list[dict[str, An
 
 def create_preview(project: Path, output: Path, candidate: Optional[Path] = None,
                    new_base: Optional[Path] = None, target_version: Optional[str] = None,
-                   resolved_candidate: Optional[Path] = None, resolutions: Optional[Path] = None) -> Path:
+                   resolved_candidate: Optional[Path] = None, resolutions: Optional[Path] = None,
+                   report_format: Optional[str] = None) -> Path:
     project_alias = absolute_path(project)
     project = project_alias.resolve(strict=True)
     output = input_path(output, project, project_alias)
@@ -376,6 +378,10 @@ def create_preview(project: Path, output: Path, candidate: Optional[Path] = None
     if source is not None and (source == output or source in output.parents or output in source.parents):
         raise ValueError("preview output and candidate must not overlap")
     bindings, sources = inspect_inputs(project, candidate, new_base, target_version)
+    reports = read_object(project / ".agents/trip-explorer/config.json").get("reports")
+    report_format = report_format or (reports.get("format") if isinstance(reports, dict) else None)
+    if report_format not in ("md", "html"):
+        raise ValueError("choose --report-format md or html; installed reports.format is missing or invalid")
     protected_roots = [project / ".agents/trip-explorer", project / bindings["skills_root"], *sources["guidance"].values()]
     if any(path == output or path in output.parents or output in path.parents for path in protected_roots):
         raise ValueError("preview output must not overlap active installation or protected guidance")
@@ -428,7 +434,25 @@ def create_preview(project: Path, output: Path, candidate: Optional[Path] = None
         if resolution is not None:
             review.extend(["## Recorded conflict dispositions (not approval)\n",
                            *[f"- `{name}`: {reason}\n" for name, reason in resolution["dispositions"].items()]])
-        (staging / "review.md").write_text("\n".join(review))
+        review_name = "review." + report_format
+        if report_format == "html":
+            blocks = []
+            for line in review:
+                text = line.strip()
+                if not text:
+                    continue
+                tag = "h1" if text.startswith("# ") else "h2" if text.startswith("## ") else "p"
+                text = text.removeprefix("## ").removeprefix("# ").removeprefix("- ")
+                blocks.append(f"<{tag}>{html.escape(text)}</{tag}>")
+            content = ('<!doctype html><html lang="en"><meta charset="utf-8">'
+                       '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                       '<title>Upgrade preview</title><style>body{font:16px/1.6 system-ui;'
+                       'max-width:960px;margin:32px auto;padding:0 20px;overflow-wrap:anywhere;'
+                       'color-scheme:light dark}h1,h2{line-height:1.25}</style><main>'
+                       + "\n".join(blocks) + '</main></html>')
+        else:
+            content = "\n".join(review)
+        (staging / review_name).write_text(content)
         fresh, _ = inspect_inputs(project, candidate, new_base, target_version)
         if fresh != bindings:
             raise ValueError("inputs changed during preview; generate a new preview after reconciling changes")
@@ -436,7 +460,7 @@ def create_preview(project: Path, output: Path, candidate: Optional[Path] = None
             raise ValueError("reconciliation inputs changed during preview; generate a new preview")
         proposal = {"schema_version": SCHEMA, "bindings": bindings, "entries": entries,
                     "summary": summary, "conflicts": conflicts if resolution is None else [],
-                    "resolution": resolution, "activation_approved": False,
+                    "resolution": resolution, "report": review_name, "activation_approved": False,
                     "artifacts": tree(staging)}
         (staging / "proposal.json").write_text(json.dumps(proposal, indent=2, sort_keys=True) + "\n")
         if output.exists():
@@ -500,11 +524,12 @@ def main() -> int:
     parser.add_argument("--target-version", help="required with --new-base")
     parser.add_argument("--resolved-candidate", type=Path, help="complete manually reconciled bin/ and skills/ tree under project .local/")
     parser.add_argument("--resolutions", type=Path, help="JSON object mapping every conflicting path to its explicit resolution reason")
+    parser.add_argument("--report-format", choices=("md", "html"), help="preview format; otherwise use installed reports.format")
     parser.add_argument("--check", type=Path, help="verify source and artifact inventories before manual activation")
     args = parser.parse_args()
     try:
         if args.check:
-            if any((args.project, args.output, args.candidate, args.new_base, args.target_version, args.resolved_candidate, args.resolutions)):
+            if any((args.project, args.output, args.candidate, args.new_base, args.target_version, args.resolved_candidate, args.resolutions, args.report_format)):
                 parser.error("--check cannot be combined with preview arguments")
             report = check_preview(args.check)
             print(json.dumps(report, indent=2, sort_keys=True))
@@ -517,7 +542,7 @@ def main() -> int:
             if args.candidate and args.target_version:
                 parser.error("--candidate reads its own VERSION; omit --target-version")
             path = create_preview(args.project, args.output, args.candidate, args.new_base, args.target_version,
-                                  args.resolved_candidate, args.resolutions)
+                                  args.resolved_candidate, args.resolutions, args.report_format)
             print(json.dumps({"proposal": str(path), "activation_approved": False}, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError) as error:

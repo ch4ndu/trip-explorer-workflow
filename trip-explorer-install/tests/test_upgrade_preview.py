@@ -37,7 +37,7 @@ class UpgradePreviewTest(unittest.TestCase):
         if skills_root != ".agents/skills":
             manifest["skills_root"] = skills_root
         write(state / "manifest.json", json.dumps(manifest))
-        write(state / "config.json", json.dumps({"guidance": ["docs/guidance.md"]}))
+        write(state / "config.json", json.dumps({"guidance": ["docs/guidance.md"], "reports": {"format": "md"}}))
         write(state / "adapters.json", '{"adapters": {"custom": "preserved"}}')
         write(state / "preflight.json", '{"receipts": []}')
         write(project / "AGENTS.md", "Project-owned instructions\n")
@@ -386,7 +386,7 @@ class UpgradePreviewTest(unittest.TestCase):
             (project / "docs/empty").mkdir()
             (project / "docs/empty").chmod(0o750)
             config = project / ".agents/trip-explorer/config.json"
-            config.write_text(json.dumps({"guidance": ["docs/nested", "docs", "docs/guidance.md", "docs/empty", "docs"]}))
+            config.write_text(json.dumps({"guidance": ["docs/nested", "docs", "docs/guidance.md", "docs/empty", "docs"], "reports": {"format": "md"}}))
             before = tree(project / "docs")
             proposal = self.preview(project, candidate, output)
             guidance = proposal["bindings"]["protected_guidance"]
@@ -403,7 +403,7 @@ class UpgradePreviewTest(unittest.TestCase):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
                 project, candidate, output = self.fixture(Path(temp).resolve())
                 write(project / "docs/nested/a.md", "guidance")
-                write(project / ".agents/trip-explorer/config.json", '{"guidance": ["docs"]}')
+                write(project / ".agents/trip-explorer/config.json", '{"guidance": ["docs"], "reports": {"format": "md"}}')
                 if mutation == "initial-link":
                     (project / "docs/nested/link").symlink_to(candidate)
                     with self.assertRaisesRegex(ValueError, "symlinks"):
@@ -433,7 +433,7 @@ class UpgradePreviewTest(unittest.TestCase):
                     write(project / guidance, "Preserve guidance")
                 else:
                     (project / guidance).mkdir(parents=True)
-                write(project / ".agents/trip-explorer/config.json", json.dumps({"guidance": [guidance]}))
+                write(project / ".agents/trip-explorer/config.json", json.dumps({"guidance": [guidance], "reports": {"format": "md"}}))
                 before = tree(project)
                 with self.assertRaises(ValueError):
                     self.preview(project, candidate, project / destination)

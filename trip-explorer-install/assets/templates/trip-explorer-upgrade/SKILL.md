@@ -37,6 +37,14 @@ from one coherent staged version.
 
 ## Proposal
 
+Offer Markdown (`md`) or HTML (`html`) for task plans and reports on every
+upgrade. Show the installed `reports.format` and offer to keep it; change it
+only on the user's selection. For older installations without a valid value,
+require a choice before activation. Include the exact config patch in the
+upgrade proposal. This report-only change does not invalidate role preflight.
+Existing task records keep their format when resumed; no bulk conversion or
+parallel Markdown/HTML copies. Follow the [report contract](../trip-explorer-workflow/references/reports.md).
+
 If active package-owned files match the recorded base, propose replacing them
 with the staged package as one atomic unit. If they are customized, build a
 three-way proposal from old base, active customization, and new base entirely
@@ -50,17 +58,21 @@ comparison without executing candidate code or changing the active installation:
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
   --project /path/to/project \
   --candidate /path/to/trip-explorer-install \
-  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.4
+  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.13.0
 ```
 
 The complete candidate must include `runtime-files.json`. For an already staged
 generic tree, replace `--candidate` with `--new-base /path/to/new-base
---target-version 0.12.4`. Use the candidate's actual version and a fresh output
+--target-version 0.13.0`. Use the candidate's actual version and a fresh output
 directory. Missing or unverifiable old bases require explicit migration, never
 an assumed three-way merge. The optional manifest `skills_root` identifies the
 host's skill directory; its default is `.agents/skills`.
 
-Review `review.md`, both input comparisons in `changes.diff`, `final.diff`, and
+Pass `--report-format md` or `--report-format html` to the preview helper when
+using the newly selected preference before its config patch is applied. Without
+that option the helper uses the installed preference; a missing value requires
+an explicit choice. This selects preview presentation only, not config approval.
+Review the resulting `review.md` or `review.html`, both input comparisons in `changes.diff`, `final.diff`, and
 `proposal.json`. For a complete candidate, `final.diff` shows active-to-proposed
 changes and incoming-to-proposed preserved customization. With unresolved
 conflicts it explicitly reports that no complete candidate is available; it
@@ -87,7 +99,7 @@ Generate a new preview from the same source package and add these arguments:
 ```sh
 --resolved-candidate /path/to/project/.local/reconciled-workflow \
 --resolutions /path/to/project/.local/resolutions.json \
---output /path/to/project/.local/trip-explorer/upgrade-preview/0.12.4-resolved
+--output /path/to/project/.local/trip-explorer/upgrade-preview/0.13.0-resolved
 ```
 
 Replace the original `--output`; do not pass it twice. The helper requires a
@@ -143,7 +155,7 @@ with no unresolved conflicts, run:
 
 ```sh
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
-  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.12.4/proposal.json
+  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.13.0/proposal.json
 ```
 
 The helper fails on source or artifact drift and on unresolved conflicts. If

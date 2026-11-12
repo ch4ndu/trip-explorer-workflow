@@ -45,6 +45,10 @@ not duplicate or overwrite existing instructions.
 ## Project choices
 
 Ask the user to select `minimal`, `moderate`, or `extensive` test coverage.
+Also offer Markdown (`md`, plain text and easy diffs) or HTML (`html`, rich
+browser-readable reports). Store the explicit choice in `reports.format`;
+never select it silently. Read the [report contract](../trip-explorer-workflow/references/reports.md)
+when presenting these choices. It governs all new task plans and reports.
 Collect project name, task-relevant guidance paths, focused/broad/cleanup
 verification commands, documentation no-change text, and `cmux` mode. Commands
 must come from repository evidence or user input; never invent them. An empty
@@ -214,7 +218,7 @@ attempt; never delete pre-existing files.
 
 ## Validate and report
 
-Validate required files, skill/base parity, config shape, guidance containment,
+Validate required files, skill/base parity, config shape including `reports.format`, guidance containment,
 exact role coverage, profile-to-adapter references, role capabilities,
 successful preflight for every referenced profile, absence of secrets, safe
 custom placeholders, and the local ignore rule. Report request-level results

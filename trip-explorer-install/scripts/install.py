@@ -137,6 +137,8 @@ def stage_upgrade(package: Path, project: Path, version: str, requested_coverage
         testing = config.get("testing")
         configured_coverage = testing.get("coverage") if isinstance(testing, dict) else None
         selected_coverage = requested_coverage or configured_coverage
+        reports = config.get("reports")
+        report_format = reports.get("format") if isinstance(reports, dict) else None
         handoff = {
             "action": "compare installed base, current customization, and new-base; apply only after explicit approval",
             "current_manifest": str(project / ".agents" / "trip-explorer" / "manifest.json"),
@@ -144,12 +146,16 @@ def stage_upgrade(package: Path, project: Path, version: str, requested_coverage
             "new_base": hash_tree(staged / "new-base"),
             "project_config": str(project / ".agents" / "trip-explorer" / "config.json"),
             "test_coverage": selected_coverage,
+            "report_format": report_format,
+            "report_format_decision": "offer md or html; preserve the current choice unless the user changes it",
             "target_version": version,
         }
         if selected_coverage not in TEST_COVERAGE_LEVELS:
             handoff["required_configuration_decision"] = (
                 "choose testing.coverage: minimal, moderate, or extensive before applying the upgrade"
             )
+        if report_format not in ("md", "html"):
+            handoff["report_format_decision"] = "choose reports.format: md or html before applying the upgrade"
         (staged / "handoff.json").write_text(json.dumps(handoff, indent=2, sort_keys=True) + "\n")
         staged.rename(target)
     return target
@@ -178,6 +184,9 @@ def fresh_install(package: Path, project: Path, args: argparse.Namespace, versio
     role_problems = validate_role_configuration(config, adapters, preflight)
     if role_problems:
         raise RuntimeError("invalid role preflight: " + "; ".join(role_problems))
+    reports = config.get("reports")
+    if not isinstance(reports, dict) or reports.get("format") not in ("md", "html"):
+        raise RuntimeError("select reports.format: md or html before installation")
     ensure_local_ignore(project)
     project.joinpath(".agents", "skills").mkdir(parents=True, exist_ok=True)
     created_state = False

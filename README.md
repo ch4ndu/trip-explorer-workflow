@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.12.4-blue)
+![Version](https://img.shields.io/badge/version-0.13.0-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -289,8 +289,17 @@ or choose models. You will be asked about:
 - missing project guidance to propose for `AGENTS.md`;
 - the project's normal verification commands;
 - test-coverage expectations;
+- Markdown (`md`) or HTML (`html`) task plans and reports;
 - whether optional cmux role consoles should be used; and
 - the installed agent/provider/model to use for each delegated role.
+
+The report choice is stored in `reports.format`. HTML reports are self-contained,
+readable offline, and presented as clickable absolute file links; cmux users can
+open them in the embedded browser. Installation asks for a format, and upgrade
+offers to keep or change it. Existing task records retain their format on resume.
+The [report contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/reports.md)
+owns artifact layout and presentation; instructions and machine receipts keep
+their existing formats. No browser settings or preview server are required.
 
 The coverage choice controls what the workflow expects on future tasks:
 
@@ -816,16 +825,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.12.4
+mkdir -p .local/trip-explorer/upgrade-source/0.13.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.12.4/
+      .local/trip-explorer/upgrade-source/0.13.0/
 ```
 
-Replace `0.12.4` with the version you actually downloaded. Then invoke the
+Replace `0.13.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -851,13 +860,17 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.12.4
+  --candidate .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.13.0
 ```
 
-Review `review.md`, `changes.diff`, `final.diff`, and `proposal.json`. The input
+The preview uses installed `reports.format`. Supply `--report-format md` or
+`--report-format html` for a newly chosen preference or an older installation
+without one; this does not change the installed configuration.
+Review `review.md` or `review.html`, `changes.diff`, `final.diff`, and
+`proposal.json`. The input
 diff retains old-to-active and old-to-incoming comparisons; the final diff adds
 active-to-proposed changes and incoming-to-proposed preserved customization.
 Unresolved conflicts suppress final comparisons rather than suggesting that
@@ -868,8 +881,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.12.4/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.12.4/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.13.0/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -888,9 +901,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.12.4.zip
+  --output .local/dist/trip-explorer-workflow-0.13.0.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.12.4.zip
+  --verify .local/dist/trip-explorer-workflow-0.13.0.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -902,8 +915,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.12.4/`, then give the extracted
-`trip-explorer-workflow-0.12.4/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.13.0/`, then give the extracted
+`trip-explorer-workflow-0.13.0/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.

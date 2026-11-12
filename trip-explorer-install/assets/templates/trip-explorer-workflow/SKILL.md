@@ -15,8 +15,8 @@ installed `.agents/trip-explorer/config.json`, `adapters.json`,
 `preflight.json`, the repository's configured guidance, and only task-relevant
 documents. A missing or stale required path or
 verification matrix is a project-adaptation gap; do not invent a substitute.
-Read `testing.coverage` before planning every task. If it is not exactly
-`minimal`, `moderate`, or `extensive`, stop and ask the user to select one.
+Read [report preferences](references/reports.md) and `testing.coverage` before planning.
+If coverage is not `minimal`, `moderate`, or `extensive`, ask the user to select one.
 
 Resolve every delegated role through `roles.<role>.profile`, then its profile and adapter. The active host agent remains manager; never launch or substitute another manager.
 Require the configured adapter, provider, model, effort, authority, and session mode to match successful installed preflight evidence. Never store or expose credentials.
@@ -40,7 +40,7 @@ without delegating or launching another Codex/agent process.
    status, relevant source, current docs, and an approved plan when present.
 2. Choose new-task planning or approved-plan resume. A plan artifact or role
    report is never approval evidence.
-3. Keep planning read-only until the user approves the exact plan and separately
+3. Keep production work read-only until the user approves the exact plan and separately
    authorizes implementation. Editing never implies commit, push, merge, tag,
    version, publish, release, device, destructive, or external authorization.
 4. Preserve unrelated/user changes. Record `HEAD` and the complete changed-path
@@ -109,11 +109,11 @@ ordinary-review nonconvergence.
 
 ## Durable context, timing, and acceptance
 
-Use one ignored ledger at `.local/trip-explorer/<context_id>/context.md` after
-write authorization. Validate that it is a strict non-symlink descendant.
+Use one ignored task report per [report contract](references/reports.md), in
+`reports.format`. Validate that it is a strict non-symlink descendant.
 Before writing, require `git check-ignore` to confirm `.local/trip-explorer/`
 is ignored; stop with an adaptation error if it is not.
-During read-only planning keep the full handoff in chat. Record request,
+Planning permits manager-owned report writes only; keep approval in chat. Record request,
 constraints, plan/hash/authority, classifications, roles/generations/tuples,
 counters/verdicts/findings/dispositions, branch/snapshots/ownership,
 verification freshness, conformance, health, docs, risks, and next action.
@@ -177,9 +177,9 @@ Do not inject extra Git status/diff commands or launch a second display agent.
 
 Keep user interaction and authority decisions in the manager pane. Role panes
 are passive observation surfaces by convention; do not add input locks, key
-interception, or custom terminal security. Never open Markdown, diff, browser,
-or simulator previews, and never call `cmux markdown` or `cmux diff`. Leave
-completed panes and their scrollback open for inspection.
+interception, or custom terminal security. Report links follow [reports.md](references/reports.md);
+otherwise never open previews and never call `cmux markdown` or `cmux diff`.
+Leave completed panes and their scrollback open for inspection.
 
 Store each role prompt, final response, and completion receipt under the active
 ignored `.local/trip-explorer/<context_id>/` runtime. The receipt is only an

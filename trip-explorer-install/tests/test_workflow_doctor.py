@@ -45,7 +45,7 @@ class DoctorTest(unittest.TestCase):
             "roles": {role: {"profile": role} for role in profiles}, "profiles": profiles,
             "verification": {"focused": [], "broad": [], "cleanup": []},
             "documentation": {"no_change_text": "No change"},
-            "observability": {"cmux": "off"}, "testing": {"coverage": "moderate"},
+            "observability": {"cmux": "off"}, "testing": {"coverage": "moderate"}, "reports": {"format": "md"},
         }
         receipts = []
         for role, profile in profiles.items():

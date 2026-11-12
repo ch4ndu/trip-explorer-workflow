@@ -24,7 +24,8 @@ Init owns interactive project adaptation. It preserves existing `AGENTS.md`,
 presents an exact patch for missing guidance, and applies it only after user
 approval. It asks the user to select the adapter/provider/model for Explorer,
 Plan reviewer, Implementer/fixer, Code reviewer, and Final verifier. The active
-host remains manager. Every unique role profile must pass live invocation and
+host remains manager. Init also asks for Markdown or HTML task reports and
+stores the choice as `reports.format`. Every unique role profile must pass live invocation and
 authority preflight before installation writes begin. Never silently select or
 substitute a provider or model.
 

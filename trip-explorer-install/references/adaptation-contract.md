@@ -10,8 +10,13 @@ commands, platform gates, and final report language.
 
 ## Required invariants
 
-- Keep planning read-only until exact-plan approval and separate implementation
-  authorization.
+- Keep production work read-only until exact-plan approval and separate implementation
+  authorization. Manager-owned local task reports may be written during planning;
+  delegated read-only roles remain read-only.
+- Require an explicit `reports.format` choice (`md` or `html`) during installation
+  and offer to retain or change it during upgrades. Use the shared
+  [report contract](../assets/templates/trip-explorer-workflow/references/reports.md)
+  for task plans, reviews, handoffs, and clickable report links.
 - Use one retained writer by default. Use several only for disjoint exact
   ownership after shared seams are frozen, with one manager integration owner.
 - Name one serialized build owner per checkout; other writers do not run
@@ -47,8 +52,8 @@ commands, platform gates, and final report language.
   one unfocused plain terminal pane per CLI-backed workflow role to show
   Codex console output or Claude public activity events. Never replace these
   with generated summaries, inject Git status/diff
-  commands, add pane-locking machinery, or open Markdown, diff, browser, or
-  simulator previews.
+  commands or add pane-locking machinery. Report presentation follows the report
+  contract; other Markdown, diff, browser, or simulator previews remain excluded.
 - Launch each role directly through the installed cmux role runner. Never route
   it through another `TRIP-*` or `codex-*` orchestration wrapper, and require
   every role prompt to prohibit nested delegation or agent launches.
@@ -81,6 +86,7 @@ commands, platform gates, and final report language.
 - `verification.focused`: development and repair commands
 - `verification.broad`: broad/project-wide final commands
 - `verification.cleanup`: cleanup commands after verification
+- `reports.format`: `md` or `html`; user-selected task plan/report format
 - `documentation.no_change_text`
 - `observability.cmux`: `auto`, `on`, or `off`; `TRIP_CMUX` may override it
 - `roles`: exact mappings for Explorer, Plan reviewer, Implementer, Code

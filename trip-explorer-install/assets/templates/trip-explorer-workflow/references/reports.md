@@ -1,0 +1,85 @@
+# Task plans and reports
+
+TRIP Explorer owns the plan/report convention. Project installations adapt their
+content to project guidance; do not introduce a separate legacy TRIP planner.
+Read `reports.format` from installed config: `md` or `html`. A missing or invalid
+choice is a configuration decision, not permission to pick a default. Init asks;
+upgrade offers to retain or change the preference and proposes an exact patch.
+
+## One durable task record
+
+For new tasks, use `.local/trip-explorer/<context_id>/report.md` or `report.html`.
+The manager may create and update this ignored report during planning; that
+permission does not authorize production edits, builds, or delegated writes.
+Check containment, non-symlink ancestry, and the existing ignore rule first.
+An explicitly read-only audit still returns findings in chat unless saving a
+report is authorized. Standalone research/review reports use the same format
+when requested; do not create additional files for routine phase updates.
+
+The report is the authoritative human-readable plan and handoff. Keep one copy,
+not a Markdown source plus an HTML export. On resume, keep the existing task's
+report or legacy `context.md` authoritative even if the preference changed.
+Convert an active record only on request, preserve its content and approval
+provenance, and identify the replacement explicitly. Never bulk-convert history.
+
+Include the request and constraints, acceptance criteria, scoped plan and
+choices, current status, review dispositions, verification evidence and limits,
+and next authorized action. Preserve the workflow's required role/counter,
+ownership, timing, and acceptance records as they become applicable. Small tasks
+need short sections, not a mandatory dashboard. Omit unused template sections.
+Read-only roles return findings; the manager updates the report after handoff.
+
+Status is persisted text, such as planned, in-progress, blocked, or verified.
+Use stable section/task IDs for references. A browser checkbox or badge is not
+approval or evidence. Bind approval to the exact plan revision/content digest;
+later status edits must not silently redefine the approved scope. Existing
+JSON configuration, receipts, evidence, diffs, and provider result files retain
+their formats and authority. Instruction files remain `SKILL.md` and `AGENTS.md`.
+Console-only diagnostic output need not become a saved report.
+
+## HTML authoring
+
+Start from [the report template](../assets/report.html), copied into the task
+folder. Write the actual narrative directly in semantic HTML. Keep meaningful
+content visible without JavaScript and readable in the source; agents must not
+need a browser to consume the plan. Escape code, filenames, and quoted external
+text as HTML text rather than interpreting them as markup.
+
+Keep CSS and optional SVG diagrams inline, with no CDN, remote fonts, build
+system, server, or runtime dependency. Use tables, diagrams, collapsible details,
+and small interactions only when they make a real decision or relationship
+easier to understand. Do not hide blockers or the approval request. Support
+narrow screens, keyboard navigation, light/dark appearance, and printing.
+The template is a starting point, not a required length or completeness claim.
+
+Check local dependencies/anchors and inspect the final content against the
+request. When a browser is available, inspect rendering; otherwise disclose the
+visual-validation gap. Do not create a new browser harness for a report.
+
+## Presenting links
+
+At plan review and final handoff, present a labeled clickable absolute file link,
+e.g. `[Open task report](/absolute/project/.local/trip-explorer/task/report.html)`.
+Keep the path unwrapped by backticks so Markdown-capable agent clients can render
+it. In terminal-only output, show the absolute path on its own line; use the
+host's supported hyperlink rendering when available. Do not assume every CLI
+interprets Markdown or permits terminal escape sequences in model output.
+
+cmux can route clicked local HTML links into its embedded browser, subject to
+its version, link recognition, and settings. Provide this fallback when useful:
+
+```sh
+cmux browser open "file:///absolute/project/.local/trip-explorer/task/report.html"
+```
+
+Use the actual absolute path, percent-encode URI characters, and shell-quote the
+argument safely. Opening requires a user request or an already authorized preview;
+HTML selection alone does not authorize auto-opening or changing cmux settings.
+Use the originating workspace when invoking cmux from automation. Keep role
+consoles unchanged. Do not launch a local web server or bypass a browser policy
+when a link fails; preserve the file link and explain the observed limitation.
+
+The relevant user setting is `browser.openTerminalLinksInCmuxBrowser` in cmux's
+configuration. Explain it when asked; never alter it during workflow installation.
+Outside cmux the file link uses the host's normal file-opening behavior.
+Do not claim click-to-browser success unless actually observed in that CLI.

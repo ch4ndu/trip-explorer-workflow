@@ -4,6 +4,7 @@ import json
 import os
 import selectors
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -62,7 +63,7 @@ class PackageTest(unittest.TestCase):
                 "implementer": {"profile": "codex-writer"}, "code_reviewer": {"profile": "claude-review"},
                 "final_verifier": {"profile": "claude-final"},
             },
-            "testing": {"coverage": "moderate"},
+            "testing": {"coverage": "moderate"}, "reports": {"format": "md"},
             "verification": {"broad": ["make verify"], "cleanup": [], "focused": ["make test"]},
         }
         receipts = []
@@ -119,6 +120,60 @@ class PackageTest(unittest.TestCase):
             report = json.loads(validate.stdout)
             self.assertTrue(report["adapters_valid"])
             self.assertTrue(report["base_matches_manifest"])
+
+    def test_report_preference_is_required_preserved_and_used_by_upgrade_preview(self) -> None:
+        from upgrade_preview import create_preview, check_preview
+        for preference in (None, "pdf", "md", "html"):
+            with self.subTest(preference=preference), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                project = self.project(root)
+                files = self.role_files(root)
+                config = json.loads(files[0].read_text())
+                if preference is None:
+                    config.pop("reports")
+                else:
+                    config["reports"] = {"format": preference}
+                files[0].write_text(json.dumps(config))
+                before = (project / ".git/info/exclude").read_bytes()
+                result = self.install(project, files)
+                if preference not in ("md", "html"):
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("reports.format", result.stderr)
+                    self.assertFalse((project / ".agents").exists())
+                    self.assertEqual((project / ".git/info/exclude").read_bytes(), before)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                state = project / ".agents/trip-explorer"
+                config_before = (state / "config.json").read_bytes()
+                self.assertEqual(json.loads(config_before)["reports"]["format"], preference)
+                checked = command(str(SCRIPTS / "validate_installed.py"), "--project", str(project))
+                self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+                version = json.loads((state / "manifest.json").read_text())["version"]
+                candidate = root / "candidate"
+                shutil.copytree(state / "base" / version, candidate)
+                (candidate / "bin/<unsafe>.txt").write_text("sample")
+                output = project / ".local/preview"
+                proposal = create_preview(project, output, new_base=candidate, target_version="99.0.0")
+                self.assertEqual(json.loads(proposal.read_text())["report"], "review." + preference)
+                self.assertFalse((output / ("review.md" if preference == "html" else "review.html")).exists())
+                content = (output / ("review." + preference)).read_text()
+                self.assertIn("&lt;unsafe&gt;" if preference == "html" else "<unsafe>", content)
+                self.assertTrue(check_preview(proposal)["ready_for_review"])
+                alternate = "html" if preference == "md" else "md"
+                override = create_preview(project, project / ".local/override", new_base=candidate,
+                                          target_version="99.0.0", report_format=alternate)
+                self.assertEqual(json.loads(override.read_text())["report"], "review." + alternate)
+                self.assertEqual((state / "config.json").read_bytes(), config_before)
+                legacy = json.loads(config_before)
+                legacy.pop("reports")
+                (state / "config.json").write_text(json.dumps(legacy))
+                with self.assertRaisesRegex(ValueError, "report-format"):
+                    create_preview(project, project / ".local/legacy", new_base=candidate,
+                                   target_version="99.0.0")
+                self.assertFalse((project / ".local/legacy").exists())
+                explicit = create_preview(project, project / ".local/legacy", new_base=candidate,
+                                          target_version="99.0.0", report_format=preference)
+                self.assertTrue(check_preview(explicit)["ready_for_review"])
 
     def test_failed_preflight_leaves_target_uninstalled(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

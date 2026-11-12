@@ -120,6 +120,7 @@ def config_valid(data: object, project: Path) -> bool:
     documentation = data.get("documentation")
     observability = data.get("observability")
     testing = data.get("testing")
+    reports = data.get("reports")
     guidance = data.get("guidance")
     if not isinstance(guidance, list):
         return False
@@ -140,6 +141,8 @@ def config_valid(data: object, project: Path) -> bool:
         and isinstance(data.get("profiles"), dict)
         and isinstance(testing, dict)
         and testing.get("coverage") in ("minimal", "moderate", "extensive")
+        and isinstance(reports, dict)
+        and reports.get("format") in ("md", "html")
     )
 
 
@@ -206,7 +209,7 @@ def inspect_installation(project: Path) -> tuple[dict[str, Any], dict[str, Any]]
     config, adapters, preflight = (documents.get(key) for key in ("config", "adapters", "preflight"))
     report["config_valid"] = config_valid(config, project)
     if not report["config_valid"]:
-        checks.append(check_item("configuration.project", "error", "Project configuration has invalid fields or missing/unsafe guidance paths.", "Check project_name, guidance files or directories, verification command arrays, documentation, observability, testing.coverage, roles, and profiles."))
+        checks.append(check_item("configuration.project", "error", "Project configuration has invalid fields or missing/unsafe guidance paths.", "Check project_name, guidance files or directories, verification command arrays, documentation, observability, testing.coverage, reports.format (md or html), roles, and profiles."))
     try:
         config_path = safe_path(project, ".agents/trip-explorer/config.json")
         report["config_customized"] = "config" in documents and hashlib.sha256(config_path.read_bytes()).hexdigest() != manifest.get("config_sha256")

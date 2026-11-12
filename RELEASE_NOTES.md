@@ -1,3 +1,18 @@
+# 0.13.0
+
+- Offer Markdown or HTML task plans and reports during installation and upgrade.
+  Store the explicit choice in `reports.format`; older installations must select
+  a format before upgrade activation. Existing task records retain their format.
+- Use one manager-owned task report across planning, review, verification, and
+  handoff. Include a self-contained HTML template and clickable report links
+  with a cmux browser command fallback. Browser settings remain user-owned.
+- Generate upgrade previews in the selected format and include HTML assets in
+  offline bundles. Keep configuration, execution receipts, and approval evidence
+  separate from report presentation.
+- Preserve role and implementation-approval boundaries while allowing local
+  manager report writes during planning. HTML rendering and CLI click-to-browser
+  behavior require host validation; automated checks do not establish them.
+
 # 0.12.4
 
 - Diagnose cmux access failures with a read-only `probe` command. Preserve
