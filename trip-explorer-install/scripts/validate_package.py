@@ -23,6 +23,7 @@ REQUIRED = (
     "assets/templates/trip-explorer-workflow/references/evidence-format.md",
     "assets/templates/trip-explorer-workflow/references/maintenance.md",
     "assets/templates/trip-explorer-workflow/references/guidance-quality.md",
+    "assets/templates/trip-explorer-workflow/references/engineering-baseline.md",
     "assets/templates/trip-explorer-workflow/references/behavior-testing.md",
     "assets/templates/trip-explorer-workflow/references/cmux-recovery.md",
     "assets/templates/trip-explorer-workflow/references/reports.md",

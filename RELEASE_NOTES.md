@@ -1,3 +1,28 @@
+# 0.14.0
+
+- Require substantial mechanisms to justify their complexity against the simplest
+  adequate alternative. Apply this to test infrastructure as well as production
+  code; use existing scope and review gates without additional routine approvals.
+- Define acceptance claims before choosing test machinery. Prefer existing seams
+  and proportionate checks, justify permanent harnesses by recurring need, and
+  reassess verification that grows or fails independently of product behavior.
+  Preserve coverage requirements and runtime evidence boundaries.
+
+- Add a proportional engineering baseline: define outcomes and obtainable proof,
+  resolve critical prerequisites before dependent work, verify a representative
+  path early, and reassess invalidated approaches before further retries.
+- Route workflow planning, existing plan review, and all role handoffs through
+  the baseline without adding review rounds, routine permission prompts, or
+  automatic Explorer activation. Preserve existing completion and authority rules.
+- Ship the baseline as a required package-owned reference through fresh install,
+  offline bundles, and upgrades. Init proposes a project-wide instruction link;
+  upgrades surface missing adoption as a separate project-owned proposal and
+  report adoption separately from package activation. Upgrade never edits AGENTS.md.
+- When upgrading from older packages, read incoming init/upgrade instructions as
+  well as the installed upgrade procedure. Preserve customizations and explicitly
+  reconcile conflicts. No config migration or new live provider preflight is
+  required solely for this documentation change.
+
 # 0.13.0
 
 - Offer Markdown or HTML task plans and reports during installation and upgrade.

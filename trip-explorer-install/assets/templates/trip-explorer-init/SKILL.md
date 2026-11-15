@@ -42,6 +42,23 @@ architecture encyclopedia. Record `AGENTS.md` in configured guidance. Agent-
 specific instruction files may point to it when the host requires that, but do
 not duplicate or overwrite existing instructions.
 
+
+Include a concise link to the package-owned
+[engineering baseline](../trip-explorer-workflow/references/engineering-baseline.md)
+in the proposed project guidance, unless equivalent routing already exists.
+Use the actual selected skill directory, not an assumed `.agents/skills` path.
+Suggested wording (adapt the link to the project):
+
+> For every engineering task, follow the TRIP engineering baseline at
+> `<skills-root>/trip-explorer-workflow/references/engineering-baseline.md`,
+> proportionately to the task. This baseline does not activate the full TRIP
+> workflow; invoke that workflow only when requested.
+
+Preserve project-specific rules and avoid copying the baseline text into several
+owners. If adoption is declined, record that the baseline applies through TRIP
+only; do not claim every agent is covered. Existing explicit authorization for
+this exact guidance patch need not be requested again.
+
 ## Project choices
 
 Ask the user to select `minimal`, `moderate`, or `extensive` test coverage.

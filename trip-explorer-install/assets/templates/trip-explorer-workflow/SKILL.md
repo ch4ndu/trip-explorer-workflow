@@ -9,6 +9,8 @@ For an explicitly requested guidance audit, follow [the read-only audit entry](r
 and return its report; do not enter the engineering or role-preflight flow below.
 
 Apply [correction guidance](references/guidance-quality.md#corrections-and-durable-lessons) whenever user input corrects the active task.
+Apply the [engineering baseline](references/engineering-baseline.md) before planning and in every role handoff.
+Use existing gates; baseline checks do not automatically activate Explorer or add approval rounds.
 Run one continuous planning-to-verified-implementation workflow. Keep the
 manager as the only user-facing orchestrator and completion owner. Read the
 installed `.agents/trip-explorer/config.json`, `adapters.json`,
@@ -226,7 +228,7 @@ retention, and second-rescue approval rules to every invocation.
    Explorer only its activated evidence question or plan directly from current
    repository evidence.
 2. Interpret evidence and draft the file-level plan yourself with scope,
-   architecture, edge cases, docs, verification, the installed test-coverage
+   critical assumptions, obtainable evidence, prerequisites, dependency order, architecture, edge cases, docs, verification, the installed test-coverage
    level and resulting test matrix, platforms, completeness criteria, and exclusions.
    Present it using [explanation guidance](references/guidance-quality.md#explanations-the-user-can-assess).
    Apply the complexity expansion decision gate below to every proposed
@@ -256,7 +258,7 @@ retention, and second-rescue approval rules to every invocation.
    cycle, not one monolithic writer. Never silently create branches, releases,
    or workflows or override that choice. Reclassify after substantive scope
    change.
-6. Have the retained plan reviewer return exactly `APPROVED`,
+6. Include the baseline [review questions](references/engineering-baseline.md#role-handoffs-and-review) in the reviewer handoff. Have the retained plan reviewer return exactly `APPROVED`,
    `REQUEST_CHANGES`, or `NEEDS_REWORK`. Preserve every finding/disposition and
    use one initial review and one retained recheck after consolidated revisions.
    If the recheck remains open, stop for a maintainer decision before any third

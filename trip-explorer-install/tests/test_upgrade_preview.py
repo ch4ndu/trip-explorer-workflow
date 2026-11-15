@@ -338,6 +338,24 @@ class UpgradePreviewTest(unittest.TestCase):
             self.assertNotEqual(stale.returncode, 0)
             self.assertIn("stale", stale.stderr)
 
+    def test_current_package_delivers_baseline_without_mutating_project_guidance(self) -> None:
+        package = SCRIPTS.parent
+        for skills_root in (".agents/skills", ".claude/skills"):
+            with self.subTest(skills_root=skills_root), tempfile.TemporaryDirectory() as temp:
+                project, _, output = self.fixture(Path(temp).resolve(), skills_root)
+                before_guidance = (project / "AGENTS.md").read_bytes()
+                before_state = tree(project / ".agents/trip-explorer")
+                preview = create_preview(project, output, candidate=package)
+                reference = "trip-explorer-workflow/references/engineering-baseline.md"
+                self.assertEqual((output / "proposed/skills" / reference).read_bytes(),
+                                 (package / "assets/templates" / reference).read_bytes())
+                self.assertEqual((output / "proposed/skills/trip-explorer-workflow/SKILL.md").read_bytes(),
+                                 (package / "assets/templates/trip-explorer-workflow/SKILL.md").read_bytes())
+                self.assertTrue(check_preview(preview)["ready_for_review"])
+                self.assertEqual((project / "AGENTS.md").read_bytes(), before_guidance)
+                self.assertEqual(tree(project / ".agents/trip-explorer"), before_state)
+                self.assertFalse((project / skills_root / reference).exists())
+
     def test_invalid_runtime_inventory_is_rejected_without_staging(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

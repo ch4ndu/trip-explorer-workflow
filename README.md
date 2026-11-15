@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.13.0-blue)
+![Version](https://img.shields.io/badge/version-0.14.0-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -825,16 +825,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.13.0
+mkdir -p .local/trip-explorer/upgrade-source/0.14.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.13.0/
+      .local/trip-explorer/upgrade-source/0.14.0/
 ```
 
-Replace `0.13.0` with the version you actually downloaded. Then invoke the
+Replace `0.14.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.14.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -860,10 +860,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.14.0/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.13.0
+  --candidate .local/trip-explorer/upgrade-source/0.14.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.14.0
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -881,8 +881,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.13.0/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.13.0/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.14.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.14.0/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -901,9 +901,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.13.0.zip
+  --output .local/dist/trip-explorer-workflow-0.14.0.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.13.0.zip
+  --verify .local/dist/trip-explorer-workflow-0.14.0.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -915,8 +915,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.13.0/`, then give the extracted
-`trip-explorer-workflow-0.13.0/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.14.0/`, then give the extracted
+`trip-explorer-workflow-0.14.0/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
@@ -1122,3 +1122,27 @@ release of the upstream project. Consult the upstream repository for its
 original three-stage Plan → Implement → Release workflow and `ARCHI.md`
 convention; consult this README and the installed skills for this variation's
 manager-harness and `AGENTS.md` contracts.
+
+## Engineering baseline and upgrade adoption
+
+Version 0.14.0 adds a [shared engineering baseline](trip-explorer-install/assets/templates/trip-explorer-workflow/references/engineering-baseline.md).
+It establishes critical prerequisites and obtainable acceptance evidence before
+substantial dependent implementation, then connects early verification,
+reassessment, and final request verification. It applies proportionately and
+adds no routine approval or separate planning ceremony.
+
+The full TRIP workflow remains opt-in. Init proposes a short project instruction
+link so the baseline can also govern ordinary engineering tasks. Other agent
+entry points must receive that project guidance; installing files alone cannot
+prove that every agent loads them.
+
+For an existing repository, stage this complete version and follow the installed
+upgrade procedure together with the incoming package's init/upgrade instructions
+and release notes. Package-owned baseline and workflow updates travel through the
+normal three-way candidate, manifest, and rollback process, including nonstandard
+skill directories. Preserve customizations and resolve conflicts explicitly.
+Upgrade never edits AGENTS.md. Missing project-wide routing is an exact separate
+guidance proposal, applied only under existing or newly supplied authorization.
+Report package installation and project-wide adoption separately. A repository
+must actually run its upgrade; this release does not silently update projects,
+publish itself, or change global instructions.

@@ -50,7 +50,7 @@ class BundleTest(unittest.TestCase):
             self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
             self.assertEqual((project / "AGENTS.md").read_text(), "# Existing guidance\n")
             for reference in ("references/guidance-quality.md", "references/behavior-testing.md",
-                              "references/reports.md", "assets/report.html"):
+                              "references/reports.md", "references/engineering-baseline.md", "assets/report.html"):
                 self.assertEqual((project / ".agents/skills/trip-explorer-workflow" / reference).read_bytes(),
                                  (package / "assets/templates/trip-explorer-workflow" / reference).read_bytes())
 

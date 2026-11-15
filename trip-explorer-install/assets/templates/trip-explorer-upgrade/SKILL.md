@@ -58,12 +58,12 @@ comparison without executing candidate code or changing the active installation:
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
   --project /path/to/project \
   --candidate /path/to/trip-explorer-install \
-  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.13.0
+  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.14.0
 ```
 
 The complete candidate must include `runtime-files.json`. For an already staged
 generic tree, replace `--candidate` with `--new-base /path/to/new-base
---target-version 0.13.0`. Use the candidate's actual version and a fresh output
+--target-version 0.14.0`. Use the candidate's actual version and a fresh output
 directory. Missing or unverifiable old bases require explicit migration, never
 an assumed three-way merge. The optional manifest `skills_root` identifies the
 host's skill directory; its default is `.agents/skills`.
@@ -99,7 +99,7 @@ Generate a new preview from the same source package and add these arguments:
 ```sh
 --resolved-candidate /path/to/project/.local/reconciled-workflow \
 --resolutions /path/to/project/.local/resolutions.json \
---output /path/to/project/.local/trip-explorer/upgrade-preview/0.13.0-resolved
+--output /path/to/project/.local/trip-explorer/upgrade-preview/0.14.0-resolved
 ```
 
 Replace the original `--output`; do not pass it twice. The helper requires a
@@ -144,6 +144,32 @@ Present installed and target versions, package actions, preserved project-owned
 paths, conflicts, config migrations, profiles requiring re-probe, validation
 plan, and exact final diff. Ask for explicit approval.
 
+## Baseline adoption during upgrades
+
+Read the incoming package's engineering baseline and compare its init/upgrade
+instructions with the installed version before finalizing the proposal. The
+baseline reference and workflow handoff/review links are package-owned and must
+be included in the complete candidate, including when upgrading from a version
+that predates them. Reconcile customized workflow files without dropping these
+requirements; disclose any unresolved semantic conflict before activation.
+
+Check whether project instructions already route every engineering task to
+`<skills-root>/trip-explorer-workflow/references/engineering-baseline.md` using
+the actual skill directory. Reuse equivalent existing guidance. If routing is
+missing or conflicts, include a separate exact project-guidance proposal using
+[init's baseline wording](../trip-explorer-init/SKILL.md#project-guidance).
+Upgrade still never edits `AGENTS.md`: apply an authorized guidance change as a
+separate project-owned edit after package activation, outside the package
+transaction. Reuse existing explicit authority for the exact edit; otherwise
+present it for approval. Never silently amend or overwrite project guidance.
+
+Report package delivery and project-wide adoption separately: baseline installed;
+project routing already present, separately applied, declined, or pending. A
+pending/declined routing change does not block a valid package upgrade, but it
+prevents claiming that non-TRIP agents have adopted the baseline. No provider
+preflight is invalidated by this documentation-only change. Preserve all other
+existing drift checks and approval boundaries.
+
 ## Apply and validate
 
 After approval, assemble the complete candidate in staging, validate it, then
@@ -155,7 +181,7 @@ with no unresolved conflicts, run:
 
 ```sh
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
-  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.13.0/proposal.json
+  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.14.0/proposal.json
 ```
 
 The helper fails on source or artifact drift and on unresolved conflicts. If

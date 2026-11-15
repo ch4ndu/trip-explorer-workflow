@@ -50,6 +50,9 @@ Example report row:
 
 ## Discovery recommendations
 
+Apply the [engineering baseline](engineering-baseline.md), including feasibility
+of obtaining acceptance evidence, within the existing planning process.
+
 Before drafting an engineering plan, reconcile the request with current source
 and existing decisions. Summarize the intended outcome, then ask only questions
 whose answers materially affect behavior, scope, constraints, ownership, or
@@ -134,7 +137,9 @@ automatically agent failures.
 
 ## Repair or revisit a decision
 
-Use existing recovery and scope owners. The implementer reports potentially
+Apply the baseline
+[reassessment rules](engineering-baseline.md#execution-and-reassessment) before
+repeating an experiment or review cycle. Use existing recovery and scope owners. The implementer reports potentially
 invalidating evidence. The manager assesses it against the approved plan and
 existing scope rules; material changes return to the existing plan authority and
 user authorization gates. The implementer does not redesign unilaterally. An
@@ -150,6 +155,10 @@ the entire plan or repeat valid checks solely because execution became
 difficult. Avoid unchanged retries; retain existing rescue and retry limits.
 
 ## Completion criteria and review scope
+
+Apply the baseline’s [complexity review criteria](engineering-baseline.md#role-handoffs-and-review)
+within existing reviews. Findings need a concrete consequence and a simpler
+behavior-preserving alternative; this does not authorize unrelated cleanup.
 
 Record the accepted outcome, exclusions, platforms, and completeness criteria in
 the existing plan. Review defects against that bar. Report consequential new

@@ -33,6 +33,10 @@ substitute a provider or model.
 
 Never overwrite it. Copy the new package to a repository-local ignored staging
 directory, then read and perform the installed `trip-explorer-upgrade/SKILL.md`.
+Read the staged package’s init/upgrade instructions and release notes as well:
+older installed upgrade instructions cannot describe newly introduced guidance.
+Include incoming baseline adoption requirements in the upgrade proposal while
+preserving the installed ownership and activation boundaries.
 Upgrade preserves project-owned `AGENTS.md`, config, role selections, profiles,
 custom adapters, and preflight evidence. Required schema changes are exact
 proposals and affected profiles are re-probed before activation.

@@ -2,6 +2,9 @@
 
 Apply this reference with the workflow’s installed coverage profile and
 expansion limits in every writer and accepted-finding repair prompt.
+Before selecting or expanding test machinery, apply the baseline’s
+[verification infrastructure rules](engineering-baseline.md#keep-verification-infrastructure-proportional).
+Use the existing complexity-expansion gate for substantial support systems.
 Tautological tests and tests that detect only incidental implementation changes
 are harmful. Do not create a bug-fix regression test without a genuine
 behavior-coverage gap. This guidance does not mandate TDD for every task.
