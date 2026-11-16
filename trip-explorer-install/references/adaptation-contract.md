@@ -115,11 +115,11 @@ adapter, writes the clean final response, atomic status metadata and completion
 receipt for manager orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
 
-CLI compatibility is capability-based. Codex 0.165.0 and Claude Code 2.1.312
-(checked 2026-10-29) are tested snapshots, not an allowlist, minimum, or maximum.
+CLI compatibility is capability-based. Codex 0.169.0 and Claude Code 2.1.325
+(checked 2026-11-16) are tested snapshots, not an allowlist, minimum, or maximum.
 Eight live macOS probes passed using `gpt-6.1-sol` at low effort and
-`claude-opus-5-5` at max effort. An initial Fable probe hit its provider quota;
-Fable on the latest Claude CLI remains unqualified by this run.
+`claude-opus-5-5` at max effort through unchanged production builders and
+collectors. Fable and other untested profiles remain unqualified by this run.
 An unlisted version is eligible when its selected adapter passes exact-profile
 preflight for model acceptance, enforced authority, required session behavior,
 and clean final-result capture. No guarantee covers every past or future CLI:

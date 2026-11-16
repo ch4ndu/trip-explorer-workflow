@@ -58,12 +58,37 @@ visual-validation gap. Do not create a new browser harness for a report.
 
 ## Presenting links
 
-At plan review and final handoff, present a labeled clickable absolute file link,
-e.g. `[Open task report](/absolute/project/.local/trip-explorer/task/report.html)`.
-Keep the path unwrapped by backticks so Markdown-capable agent clients can render
-it. In terminal-only output, show the absolute path on its own line; use the
-host's supported hyperlink rendering when available. Do not assume every CLI
-interprets Markdown or permits terminal escape sequences in model output.
+Whenever delivering an HTML plan or report in chat, lead with a clickable link.
+A copyable path alone does not satisfy delivery. Provide both:
+
+1. A descriptive clickable Markdown link whose target is the actual absolute filesystem
+   path, not a relative path or a `file://` URI. For paths containing spaces,
+   enclose the link target in angle brackets.
+2. The same full absolute path in a separate `text` code block so the user can
+   copy it into the embedded browser. Backticks belong only around this copyable
+   fallback, never around the clickable link.
+
+For example (replace the example path with the actual report path):
+
+[Open task report](/absolute/project/.local/trip-explorer/task/report.html)
+
+```text
+/absolute/project/.local/trip-explorer/task/report.html
+```
+
+Apply this at plan review, intermediate report delivery, and final handoff.
+Delegated roles returning a report file supply its absolute path; the manager
+ensures user-facing delivery follows this contract. Do not present only a
+relative path or assume a clickable file link guarantees embedded-browser
+routing. Opening a full path manually establishes rendering, not click routing.
+Standalone HTML opens from disk; do not start a local HTTP server just to deliver
+it. Keep browser settings unchanged. If the host cannot open it, describe the
+observed limitation rather than claiming success.
+
+For Markdown reports, retain labeled absolute file links. In terminal-only
+output, show the absolute path on its own line; use the host's supported
+hyperlink rendering when available. Do not assume every CLI interprets Markdown
+or permits terminal escape sequences in model output.
 
 cmux can route clicked local HTML links into its embedded browser, subject to
 its version, link recognition, and settings. Provide this fallback when useful:

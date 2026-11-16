@@ -1,3 +1,21 @@
+# 0.14.2
+
+Qualify the unchanged built-in launchers against Codex 0.169.0 and Claude Code
+2.1.325, the latest stable releases checked on 2026-11-16. All eight live macOS
+adapter probes passed for exact retained-session resume and recall, fresh-session
+isolation, read-only restrictions, allowed writes, and final-result capture,
+using `gpt-6.1-sol` at low effort and `claude-opus-5-5` at max effort. All eight
+launcher argument checks passed. This dated qualification does not change
+project-selected profiles or install either CLI; affected profiles still need
+live preflight after runtime identity changes.
+
+HTML plan and report delivery now requires both a descriptive absolute file link
+and the same full path in a copyable text block. This applies to intermediate
+reports, plan review and final handoff. Standalone reports remain server-free;
+manual file rendering must not be described as verified chat-link routing.
+The package-owned report contract ships through normal installs and upgrades.
+No configuration, provider, runtime or preflight changes are required.
+
 # 0.14.0
 
 - Require substantial mechanisms to justify their complexity against the simplest
