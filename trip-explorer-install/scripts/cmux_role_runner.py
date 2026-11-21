@@ -5,22 +5,27 @@ from __future__ import annotations
 
 import argparse
 import codecs
-import datetime as dt
+import errno
+import hashlib
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
-import tempfile
+import unicodedata
 import uuid
+from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 sys.dont_write_bytecode = True
 from claude_console import run_claude
 from cmux_observer import WORKSPACE_ID_PATTERN
-from role_config import ALLOWED_ARGUMENT_PLACEHOLDERS, ROLE_REQUIREMENTS, validate_role_configuration
-from run_report import RuntimeStatus, status_path, unknown_usage
+from role_config import ROLE_REQUIREMENTS, validate_role_configuration
+from run_report import RUNNER_STAGING, RuntimeStatus, atomic_json, status_path, unknown_usage
 
 
 DIRECT_ROLE_PREAMBLE = """You are already the TRIP Explorer workflow's {role} role.
@@ -45,20 +50,60 @@ def resolve_executable(name: str) -> str:
     raise RuntimeError(f"real executable not found outside cmux shims/wrappers: {name}")
 
 
-def runtime_path(path: Path, root: Path, *, must_exist: bool) -> Path:
-    candidate = path.resolve(strict=must_exist)
+def runtime_path(path: Path, root: Path) -> Path:
+    path = path.absolute()
+    candidate = path.resolve()
     if candidate == root or root not in candidate.parents:
         raise RuntimeError(f"runtime path escapes {root}: {candidate}")
+    components = [*reversed(path.parents), path]
+    boundary = next((index for index, item in enumerate(components)
+                     if item.name == root.parent.name and item.resolve() == root.parent), 0)
+    for item in components[boundary:]:
+        if item.is_symlink():
+            raise RuntimeError(f"runtime paths must not use symlinks: {path}")
     return candidate
 
 
-def write_json(path: Path, payload: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-        json.dump(payload, stream, indent=2, sort_keys=True)
-        stream.write("\n")
-        temporary = Path(stream.name)
-    temporary.replace(path)
+def paths_overlap(paths: tuple[Path, ...]) -> bool:
+    return len(set(paths)) != len(paths) or any(path in other.parents for path in paths for other in paths)
+
+
+def require_ignored_staging(project: Path, paths: tuple[Path, ...]) -> None:
+    relative_paths = [os.fsencode(path.relative_to(project)) for path in paths]
+    checked = subprocess.run(
+        ["git", "-C", str(project), "check-ignore", "--verbose", "-z", "--stdin"],
+        input=b"\0".join(relative_paths) + b"\0", capture_output=True, check=False,
+    )
+    if checked.returncode not in (0, 1):
+        raise RuntimeError("could not verify Git ignore coverage for private runner staging")
+    # Verbose output can include negated matches. Only positive patterns establish coverage.
+    fields = checked.stdout.split(b"\0")
+    ignored = {path for pattern, path in zip(fields[2::4], fields[3::4])
+               if pattern and not pattern.startswith(b"!")}
+    for path, relative in zip(paths, relative_paths):
+        if relative not in ignored:
+            raise RuntimeError(f"Git must ignore private runner staging path: {path.relative_to(project)}")
+
+
+@contextmanager
+def observed_process(tracker: RuntimeStatus, *args, **kwargs) -> Iterator[subprocess.Popen]:
+    try:
+        process = subprocess.Popen(*args, **kwargs)
+    except ValueError:
+        tracker.rejected_before_dispatch()
+        raise
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.EACCES, errno.ENOEXEC, errno.E2BIG):
+            tracker.rejected_before_dispatch()
+        raise
+    try:
+        with process:
+            tracker.dispatched()
+            yield process
+    finally:
+        # Popen can observe termination during cleanup after a stream error.
+        if process.returncode is not None:
+            tracker.provider_exited(process.returncode)
 
 
 def load_role(project: Path, role: str) -> tuple[dict[str, object], dict[str, object]]:
@@ -115,11 +160,11 @@ def claude_command(executable: str, prompt: str, profile: dict[str, object], ses
 
 
 def run_visible(command: list[str], project: Path, environment: dict[str, str], *, codex: bool,
-                activity: Callable[[str, str | None], None] | None = None) -> tuple[int, str, str | None]:
+                activity: Callable[[str, str | None], None] | None = None,
+                spawn: Callable = subprocess.Popen) -> tuple[int, str, str | None]:
     # Codex puts its public console/header on stderr and writes the final result separately.
-    with subprocess.Popen(command, cwd=project, env=environment,
-                          stdout=None if codex else subprocess.PIPE,
-                          stderr=subprocess.PIPE if codex else None) as process:
+    with spawn(command, cwd=project, env=environment, stdout=None if codex else subprocess.PIPE,
+               stderr=subprocess.PIPE if codex else None) as process:
         source = process.stderr if codex else process.stdout
         destination = sys.stderr if codex else sys.stdout
         assert source is not None
@@ -159,12 +204,8 @@ def custom_command(executable: str, adapter: dict[str, object], profile: dict[st
         "{project}": str(project), "{prompt_file}": str(prompt_file), "{result_file}": str(result_file),
         "{service_tier}": str(profile.get("service_tier", "")), "{session_id}": str(profile.get("session_id", "")),
     }
-    rendered: list[str] = []
-    for argument in arguments:
-        value = argument
-        for placeholder in ALLOWED_ARGUMENT_PLACEHOLDERS:
-            value = value.replace(placeholder, values[placeholder])
-        rendered.append(value)
+    placeholders = re.compile("|".join(re.escape(name) for name in values))
+    rendered = [placeholders.sub(lambda match: values[match[0]], argument) for argument in arguments]
     return [executable, *rendered]
 
 
@@ -179,122 +220,192 @@ def main() -> int:
     parser.add_argument("--notify-workspace", help="Exact cmux workspace ref or UUID for best-effort completion notification")
     args = parser.parse_args()
 
-    if args.notify_workspace and not WORKSPACE_ID_PATTERN.fullmatch(args.notify_workspace):
-        raise RuntimeError("--notify-workspace must be an exact cmux workspace ref or UUID")
-
     project = args.project.resolve(strict=True)
     git_root = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"], check=False, capture_output=True, text=True)
     if git_root.returncode != 0 or Path(git_root.stdout.strip()).resolve() != project:
         raise RuntimeError("--project must be the Git repository root")
-    runtime_root = (project / ".local" / "trip-explorer").resolve()
-    prompt_file = runtime_path(args.prompt_file, runtime_root, must_exist=True)
-    result_file = runtime_path(args.result_file, runtime_root, must_exist=False)
-    completion_file = runtime_path(args.completion_file, runtime_root, must_exist=False)
-    activity_file = runtime_path(status_path(completion_file), runtime_root, must_exist=False)
-    direct_prompt_file = runtime_path(prompt_file.with_name(prompt_file.name + ".direct"), runtime_root, must_exist=False)
-    if len({prompt_file, direct_prompt_file, result_file, completion_file, activity_file}) != 5:
-        raise RuntimeError("prompt, direct prompt, result, completion and status paths must be distinct")
-    if result_file.exists() or completion_file.exists() or activity_file.exists():
-        raise RuntimeError("result, completion and status paths must be unused for each invocation")
-    result_file.parent.mkdir(parents=True, exist_ok=True)
+    runtime_root = project / ".local" / "trip-explorer"
+    prompt_file = runtime_path(args.prompt_file, runtime_root)
+    result_file = runtime_path(args.result_file, runtime_root)
+    completion_file = runtime_path(args.completion_file, runtime_root)
+    activity_file = runtime_path(status_path(completion_file), runtime_root)
+    outputs = (result_file, completion_file, activity_file)
+    paths = (prompt_file, *outputs)
+    if any(path.relative_to(runtime_root).parts[0].casefold() == RUNNER_STAGING for path in paths):
+        raise RuntimeError("invocation paths must be outside private runner staging")
+    if paths_overlap(paths):
+        raise RuntimeError("prompt and output paths must be distinct and nonoverlapping")
+    if any(path.exists() for path in outputs):
+        raise RuntimeError("output paths must be unused for each invocation")
+    for parent in {path.parent for path in outputs}:
+        parent.mkdir(parents=True, exist_ok=True)
 
-    profile, adapter = load_role(project, args.role)
-    resume = str(uuid.UUID(args.resume_session)) if args.resume_session else None
-    if resume and profile["session"] != "retained":
-        raise RuntimeError("fresh roles cannot resume a session")
-    if adapter["kind"] == "native-agent":
-        raise RuntimeError("native-agent profiles must be invoked by the active host manager, not the CLI runner")
-    executable = resolve_executable(str(adapter["executable"]))
-    prompt = DIRECT_ROLE_PREAMBLE.format(role=args.role, authority=profile["authority"], session=profile["session"]).rstrip()
-    prompt += "\n\n" + prompt_file.read_text(encoding="utf-8")
-    direct_prompt_file.write_text(prompt, encoding="utf-8")
-    builtin = adapter.get("builtin") if adapter["kind"] == "builtin-cli" else None
-    native_session_id = resume
-    if adapter["kind"] == "builtin-cli" and builtin == "codex":
-        command = codex_command(executable, project, prompt, result_file, profile, resume)
-    elif adapter["kind"] == "builtin-cli" and builtin == "claude":
-        native_session_id = resume or str(uuid.uuid4())
-        command = claude_command(executable, prompt, profile, native_session_id, bool(resume))
-    elif adapter["kind"] == "custom-cli":
-        if resume:
-            arguments = adapter.get("invocation", {}).get("arguments", [])
-            if not any("{session_id}" in argument for argument in arguments):
-                raise RuntimeError("custom adapter cannot resume without a {session_id} argument")
-            profile["session_id"] = resume
-        command = custom_command(
-            executable,
-            adapter,
-            profile,
-            project,
-            direct_prompt_file,
-            result_file,
-            completion_file,
-        )
-    else:
-        raise RuntimeError(f"unsupported CLI adapter: {adapter['id']}")
-
-    requested_session_id = native_session_id
-    session_id_source = "cli-argument" if builtin is None and native_session_id else None
-    if builtin:
-        native_session_id = None
     tracker = RuntimeStatus(completion_file, {
-        "project": str(project), "role": args.role, "profile": profile["id"],
-        "provider": profile["provider"], "adapter": adapter["id"], "model": profile["model"],
-    }, structured_tools=builtin == "claude")
-    started = tracker.value["started_at"]
-    print(f"TRIP role: {args.role} | {profile['provider']} | {profile['model']} / {profile.get('effort', 'default')} | {profile['authority']}", flush=True)
-    print("Claude public activity events are displayed below." if builtin == "claude" else "The stream below is the selected provider's ordinary console output.", flush=True)
-    environment = os.environ.copy()
-    environment.pop("NO_COLOR", None)
-    environment["CMUX_CODEX_HOOKS_DISABLED"] = "1"
-    provider_exit_code = None
-    error = None
+        "project": str(project), "role": args.role,
+        "profile": None, "provider": None, "adapter": None, "model": None,
+    }, structured_tools=False)
+    profile = {}
+    builtin = None
+    resume = requested_session_id = native_session_id = session_id_source = None
+    result_artifact = result_sha256 = None
     usage = unknown_usage()
+    error = None
     try:
+        try:
+            if args.notify_workspace and not WORKSPACE_ID_PATTERN.fullmatch(args.notify_workspace):
+                raise RuntimeError("--notify-workspace must be an exact cmux workspace ref or UUID")
+            profile, adapter = load_role(project, args.role)
+            builtin = adapter.get("builtin") if adapter["kind"] == "builtin-cli" else None
+            tracker.value.update(profile=profile["id"], provider=profile["provider"], adapter=adapter["id"],
+                                 model=profile["model"], tool_counts_known=builtin == "claude")
+            resume = str(uuid.UUID(args.resume_session)) if args.resume_session else None
+            requested_session_id = resume
+            if resume and profile["session"] != "retained":
+                raise RuntimeError("fresh roles cannot resume a session")
+            if adapter["kind"] == "native-agent":
+                raise RuntimeError("native-agent profiles must be invoked by the active host manager, not the CLI runner")
+            executable = resolve_executable(str(adapter["executable"]))
+            runtime_path(prompt_file, runtime_root)
+            if not prompt_file.is_file():
+                raise RuntimeError("prompt must be an existing regular file")
+            prompt = DIRECT_ROLE_PREAMBLE.format(role=args.role, authority=profile["authority"], session=profile["session"]).rstrip()
+            prompt += "\n\n" + prompt_file.read_text(encoding="utf-8")
+
+            # Diagnose internal staging only after the caller's status path is claimed.
+            staging_root = runtime_path(runtime_root / RUNNER_STAGING, runtime_root)
+            staging_root.mkdir(mode=0o700, exist_ok=True)
+            staging = staging_root / tracker.value["invocation_id"]
+            staging.mkdir(mode=0o700)
+            direct_prompt_file, provider_result_file, provider_completion_file = (
+                staging / path.relative_to(runtime_root) for path in (prompt_file, result_file, completion_file)
+            )
+            direct_prompt_file = direct_prompt_file.with_name(direct_prompt_file.name + ".direct")
+            staged_paths = (direct_prompt_file, provider_result_file, provider_completion_file)
+            # Compare the derived names the way a case-insensitive staging volume will.
+            case_variant = staging_root.with_name(RUNNER_STAGING.upper())
+            comparison_paths = staged_paths
+            if case_variant.exists() and case_variant.samefile(staging_root):
+                comparison_paths = tuple(Path(unicodedata.normalize("NFD", str(path)).casefold()) for path in staged_paths)
+            if paths_overlap(comparison_paths):
+                raise RuntimeError("prepared prompt and staged provider paths must be distinct and nonoverlapping")
+            for parent in {path.parent for path in staged_paths}:
+                parent.mkdir(parents=True, exist_ok=True)
+            require_ignored_staging(project, staged_paths)
+            provider_writes_result = builtin == "codex"
+            if builtin == "codex":
+                command = codex_command(executable, project, prompt, provider_result_file, profile, resume)
+            elif builtin == "claude":
+                requested_session_id = resume or str(uuid.uuid4())
+                command = claude_command(executable, prompt, profile, requested_session_id, bool(resume))
+            elif adapter["kind"] == "custom-cli":
+                arguments = adapter["invocation"]["arguments"]
+                if resume:
+                    if not any("{session_id}" in argument for argument in arguments):
+                        raise RuntimeError("custom adapter cannot resume without a {session_id} argument")
+                    profile["session_id"] = resume
+                provider_writes_result = any("{result_file}" in argument for argument in arguments)
+                command = custom_command(executable, adapter, profile, project, direct_prompt_file,
+                                         provider_result_file, provider_completion_file)
+            else:
+                raise RuntimeError(f"unsupported CLI adapter: {adapter['id']}")
+            with direct_prompt_file.open("x", encoding="utf-8") as stream:
+                stream.write(prompt)
+            print(f"TRIP role: {args.role} | {profile['provider']} | {profile['model']} / {profile.get('effort', 'default')} | {profile['authority']}", flush=True)
+            print("Claude public activity events are displayed below." if builtin == "claude" else "The stream below is the selected provider's ordinary console output.", flush=True)
+            environment = os.environ.copy()
+            environment.pop("NO_COLOR", None)
+            environment["CMUX_CODEX_HOOKS_DISABLED"] = "1"
+            runtime_path(provider_result_file, runtime_root)
+            if provider_result_file.exists():
+                raise RuntimeError("private provider result path was occupied before dispatch")
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            tracker.rejected_before_dispatch()
+            raise
+
+        spawn = partial(observed_process, tracker)
         if builtin == "claude":
-            provider_exit_code, console = run_claude(command, project, environment, requested_session_id, tracker.activity)
+            _, console = run_claude(command, project, environment, requested_session_id, tracker.activity, spawn=spawn)
             usage = console.usage
             native_session_id = console.session_id
             session_id_source = "stream-event" if native_session_id else None
             if console.error:
                 raise RuntimeError(console.error)
-            result_file.write_text(console.result, encoding="utf-8")
+            output = console.result
         else:
-            provider_exit_code, output, observed_session_id = run_visible(command, project, environment, codex=builtin == "codex", activity=tracker.activity)
-        if builtin == "codex":
+            try:
+                _, output, observed_session_id = run_visible(command, project, environment, codex=builtin == "codex",
+                                                             activity=tracker.activity, spawn=spawn)
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError) as failure:
+                if not provider_writes_result or tracker.value["provider_exited_at"] is None:
+                    raise
+                # Only the adapter's designated file can supply a result after stream failure.
+                error = str(failure)
+            if error is None and builtin is None and resume:
+                native_session_id = resume
+                session_id_source = "cli-argument"
+
+        runtime_path(provider_result_file, runtime_root)
+        if error is None and (not provider_writes_result or (builtin is None and not provider_result_file.exists())):
+            with provider_result_file.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+        if provider_result_file.exists():
+            metadata = provider_result_file.lstat()
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                raise RuntimeError("provider result must be a regular file owned by the invocation")
+            with provider_result_file.open("rb") as source:
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: source.read(128 * 1024), b""):
+                    digest.update(chunk)
+                result_artifact = provider_result_file
+                result_sha256 = digest.hexdigest()
+                source.seek(0)
+                runtime_path(result_file, runtime_root)
+                with result_file.open("xb") as destination:
+                    shutil.copyfileobj(source, destination)
+            result_artifact = result_file
+
+        if error is None and builtin == "codex":
             native_session_id = observed_session_id
             session_id_source = "console-header" if native_session_id else None
             if resume and observed_session_id != resume:
                 raise RuntimeError("Codex console session ID does not match the requested resume session")
             if profile["session"] == "retained" and not observed_session_id:
                 raise RuntimeError("Codex console did not expose a retained session ID; do not guess or retry")
-        elif builtin != "claude" and not result_file.exists():
-            result_file.write_text(output, encoding="utf-8")
-        if provider_exit_code == 0 and (not result_file.is_file() or not result_file.read_text(encoding="utf-8").strip()):
+        if (error is None and tracker.value["provider_exit_code"] == 0
+                and (result_artifact != result_file or not result_file.read_text(encoding="utf-8").strip())):
             raise RuntimeError("provider exited successfully without a nonempty final result")
-    except (OSError, RuntimeError, ValueError) as failure:
-        error = str(failure)
-        print(f"error: {error}", file=sys.stderr, flush=True)
-    exit_code = provider_exit_code if provider_exit_code not in (None, 0) else (1 if error else 0)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as failure:
+        error = f"{error}. Result recovery failed: {failure}" if error is not None else str(failure)
+    provider_exit_code = tracker.value["provider_exit_code"]
+    if provider_exit_code not in (None, 0):
+        exit_code = provider_exit_code
+    else:
+        exit_code = int(error is not None or provider_exit_code is None)
     outcome = "completed" if exit_code == 0 else "failed"
-    write_json(completion_file, {
-        **tracker.finish(outcome),
-        "adapter": adapter["id"], "authority": profile["authority"], "ended_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "exit_code": exit_code, "provider_exit_code": provider_exit_code, "error": error,
-        "model": profile["model"], "provider": profile["provider"], "profile": profile["id"],
-        "project": str(project),
-        "reasoning_effort": profile.get("effort"), "result_file": str(result_file), "role": args.role,
-        "session": profile["session"], "started_at": started,
+    receipt = tracker.finish(outcome)
+    runtime_path(completion_file, runtime_root)
+    tracker.publish()
+    atomic_json(completion_file, {
+        **receipt,
+        "status_persistence": tracker.value["status_persistence"],
+        "authority": profile.get("authority"),
+        "exit_code": exit_code, "error": error,
+        "reasoning_effort": profile.get("effort"), "result_file": str(result_file),
+        "result_artifact": str(result_artifact) if result_artifact else None,
+        "result_sha256": result_sha256,
+        "session": profile.get("session"),
         "native_session_id": native_session_id, "resumed": bool(resume),
         "requested_session_id": requested_session_id, "service_tier": profile.get("service_tier"),
         "status": outcome,
         "session_id_source": session_id_source,
         "console_mode": "claude-activity" if builtin == "claude" else "provider-text",
         "usage": usage,
-    })
-    tracker.publish()
-    print(f"TRIP role finished with exit code {exit_code}.", flush=True)
-    print(f"[TRIP completion] {args.role} | {outcome} | receipt: {completion_file}", flush=True)
+    }, exclusive=True)
+    with suppress(OSError):
+        if error:
+            print(f"error: {error}", file=sys.stderr, flush=True)
+        print(f"TRIP role finished with exit code {exit_code}.", flush=True)
+        print(f"[TRIP completion] {args.role} | {outcome} | receipt: {completion_file}", flush=True)
     if args.notify_workspace:
         try:
             from cmux_observer import notify_completion

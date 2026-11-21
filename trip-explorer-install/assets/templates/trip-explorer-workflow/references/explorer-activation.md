@@ -10,14 +10,15 @@ guide, runs at most four targeted searches, and opens at most six relevant
 source files. Identify the production modules, source sets/platforms, owner
 symbols, expected production edit set, and focused verification commands.
 
-Launch one planning Explorer only when at least one condition holds:
+Use explicit project trigger adaptations where documented. Otherwise, launch
+one planning Explorer only when at least one condition holds:
 
 1. Production edits span two or more build modules.
-2. Production edits span two or more platform-specific source sets, or an
-   `expect` declaration plus two or more `actual` implementations.
+2. Production edits span two or more platform-specific source sets or backend
+   implementations.
 3. The requested behavior changes a public API, persistence/network/auth
-   contract, DI/module/dependency binding, platform bridge, playback
-   controller/backend ownership, or release/signing/distribution contract.
+   contract, dependency binding, platform bridge, backend ownership, or
+   release/signing/distribution contract.
 4. The request explicitly asks for repository-wide, entire-project,
    all-consumer, every-implementation, or whole-area audit coverage.
 5. The expected non-mechanical production edit set exceeds eight files.
@@ -53,7 +54,8 @@ justification and explicit user approval.
 ## Invocation and measurement
 
 Give Explorer one bounded evidence question. Require only the fact the census
-could not establish, current file/symbol evidence, its decision impact, and
+could not establish, which observation would settle it, which proposed work
+would be withdrawn if the premise fails, current file/symbol evidence, and
 remaining uncertainty. Apply the [absence-claim discipline](guidance-quality.md#completion-criteria-and-review-scope)
 before reporting missing behavior. Do not request a restatement of the user request, plan,
 full diff, logs, counts already in the ledger, or implementation narrative.

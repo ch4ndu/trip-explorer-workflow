@@ -1,3 +1,32 @@
+# 0.15.0
+
+- Approve a reviewed plan and authorize its scoped implementation in one
+  decision. Plan-only replies, holds, revocations and existing scoped grants
+  retain their effect on resume.
+- Allow up to five code-review calls per task without a per-round permission
+  prompt. Stop on approval. A delivered replacement or a code recheck after
+  final repair uses the same allowance.
+- Record when a provider actually starts and exits, distinguish those events
+  from the runner outcome, and identify recoverable result files by digest.
+  Custom CLI adapters now receive paths in a private staging directory.
+  Check affected wrappers during upgrade if they depend on absolute paths
+  or on files outside that directory.
+- Identify the acceptance check and its prerequisites before dependent work.
+  For reversible experiments, verify the target artifact, measurement and
+  restoration. Allow one focused final reconsideration when decisive evidence
+  addresses a disputed finding on an unchanged candidate.
+- Record why a writer made no edits and link repairs caused by an omitted
+  assignment to the original handoff. The shorter workflow guide points to
+  the relevant reporting and verification instructions at each decision.
+
+# 0.14.3
+
+The built-in launchers passed all eight argument checks and all eight live
+macOS probes for Codex 0.170.0 and Claude Code 2.1.328 on 2026-11-19.
+The probes verified exact-session resume and recall, fresh-session isolation,
+read-only restrictions, permitted writes, and final-answer capture with
+`gpt-6.1-sol` at low effort and `claude-opus-5-5` at max effort.
+
 # 0.14.2
 
 Qualify the unchanged built-in launchers against Codex 0.169.0 and Claude Code

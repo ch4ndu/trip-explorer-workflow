@@ -132,9 +132,10 @@ class ClaudeConsole:
 
 
 def run_claude(command: list[str], project: Path, environment: dict[str, str], session_id: str,
-               activity: Callable[[str, str | None], None] | None = None) -> tuple[int, ClaudeConsole]:
+               activity: Callable[[str, str | None], None] | None = None, *,
+               spawn: Callable = subprocess.Popen) -> tuple[int, ClaudeConsole]:
     console = ClaudeConsole(session_id, activity)
-    with subprocess.Popen(command, cwd=project, env=environment, stdout=subprocess.PIPE) as process:
+    with spawn(command, cwd=project, env=environment, stdout=subprocess.PIPE) as process:
         assert process.stdout is not None
         discarding = False
         while True:

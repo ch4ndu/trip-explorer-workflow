@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from run_report import RuntimeStatus, aggregate, atomic_json, claude_usage, read_runs, status_path, timestamp
+from run_report import RUNNER_STAGING, RuntimeStatus, aggregate, atomic_json, claude_usage, read_runs, status_path, timestamp
 import test_package as fixtures
 
 
@@ -53,6 +53,9 @@ class RuntimeReportingTest(unittest.TestCase):
                     self.assertFalse(result.exists())
                     state = json.loads(status_path(receipt).read_text())
                     self.assertEqual(state["tool_counts"]["Read"]["started"], 1)
+                    self.assertEqual(state["delivery_state"], "dispatched")
+                    self.assertIsNotNone(state["dispatched_at"])
+                    self.assertIsNone(state["provider_exited_at"])
                     self.assertIsNotNone(state["first_activity_at"])
                     self.assertGreaterEqual(state["last_activity_seconds"], state["first_activity_seconds"])
                     self.assertEqual(read_runs(project)[0]["status"], "unknown")
@@ -65,6 +68,8 @@ class RuntimeReportingTest(unittest.TestCase):
                     run = read_runs(project)[0]
                     self.assertEqual(run["status"], "completed")
                     self.assertTrue(run["completion_authoritative"])
+                    self.assertEqual(run["delivery_state"], "exited")
+                    self.assertEqual(run["provider_exit_code"], 0)
                     self.assertEqual(run["tool_counts"]["Read"]["completed"], 1)
                     self.assertGreaterEqual(run["duration_seconds"], run["last_activity_seconds"])
                 finally:
@@ -92,16 +97,81 @@ class RuntimeReportingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             receipt, record = self.receipt(project, "run")
+            for key in ("delivery_state", "dispatched_at", "provider_exited_at"):
+                del record[key]
+            record["provider_exit_code"] = 0
+            atomic_json(receipt, record)
             status_path(receipt).unlink()
             (receipt.parent / "unrelated.json").write_text(json.dumps({"private": "DO_NOT_REPORT"}))
             runs = read_runs(project)
             self.assertEqual(len(runs), 1)
             self.assertEqual(runs[0]["status"], "completed")
             self.assertTrue(runs[0]["completion_authoritative"])
+            self.assertEqual(runs[0]["delivery_state"], "unknown")
+            self.assertIsNone(runs[0]["provider_exit_code"])
             self.assertEqual(runs[0]["last_observed_state"], "status-file-unavailable")
             self.assertNotIn("DO_NOT_REPORT", json.dumps(runs))
-            receipt.rename(receipt.with_name("extensionless-receipt"))
-            self.assertEqual(read_runs(project)[0]["status"], "completed")
+            for name in ("extensionless-receipt", "review.adapter", "review.direct", "review.provider-result"):
+                with self.subTest(name=name):
+                    receipt = receipt.rename(receipt.with_name(name))
+                    run, = read_runs(project)
+                    self.assertEqual(run["status"], "completed")
+                    self.assertTrue(run["completion_authoritative"])
+                    self.assertEqual(run["completion_file"], str(receipt))
+                    self.assertTrue(run["usage"]["available"])
+
+    def test_history_ignores_private_adapter_output_even_with_status(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            receipt, record = self.receipt(project, "run")
+            status_path(receipt).unlink()
+            staged = receipt.parent / RUNNER_STAGING / record["invocation_id"] / "attempt/review.adapter"
+            atomic_json(staged, record)
+            atomic_json(status_path(staged), {**record, "record_type": "trip-role-status"})
+            self.assertEqual([run["completion_file"] for run in read_runs(project)], [str(receipt)])
+            status_path(staged).unlink()
+            self.assertEqual([run["completion_file"] for run in read_runs(project)], [str(receipt)])
+
+    def test_pre_dispatch_rejection_requires_persisted_terminal_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary).resolve()
+            receipt = project / ".local/trip-explorer/receipt.json"
+            tracker = RuntimeStatus(receipt, dict(project=str(project), role="plan_reviewer", profile="profile",
+                                                  provider="openai", adapter="codex-cli", model="exact"),
+                                    structured_tools=False)
+            tracker.rejected_before_dispatch()
+            record = {**tracker.finish("failed"), "status": "failed", "exit_code": 1}
+            tracker.publish()
+            run = read_runs(project)[0]
+            self.assertEqual(run["delivery_state"], "unknown")
+            self.assertIn("ambiguous", run["guidance"])
+            atomic_json(receipt, record)
+            self.assertEqual(read_runs(project)[0]["delivery_state"], "pre-dispatch-failed")
+            atomic_json(receipt, {**record, "status_persistence": "failed"})
+            run = read_runs(project)[0]
+            self.assertEqual(run["delivery_state"], "unknown")
+            self.assertIn("ambiguous", run["guidance"])
+
+    def test_incomplete_persistence_leaves_delivery_unknown_after_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            receipt, record = self.receipt(project, "run")
+            observations = {"delivery_state": "exited", "dispatched_at": record["started_at"],
+                            "provider_exited_at": record["ended_at"], "provider_exit_code": 0}
+            receipt.unlink()
+            status = status_path(receipt)
+            state = json.loads(status.read_text())
+            atomic_json(status, {**state, **observations})
+            run = read_runs(project)[0]
+            self.assertFalse(run["completion_authoritative"])
+            self.assertIsNotNone(run["provider_exited_at"])
+            self.assertEqual(run["delivery_state"], "unknown")
+
+            atomic_json(receipt, {**record, **observations, "status_persistence": "failed"})
+            run = read_runs(project)[0]
+            self.assertTrue(run["completion_authoritative"])
+            self.assertEqual(run["delivery_state"], "unknown")
+            self.assertIsNone(run["provider_exit_code"])
 
     def test_latest_session_snapshot_is_counted_once_and_scope_remains_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -200,7 +270,11 @@ class RuntimeReportingTest(unittest.TestCase):
                 else:
                     self.assertNotEqual(run.returncode, 0)
                     self.assertFalse((root / "args.json").exists())
-                    self.assertFalse(receipt.exists())
+                    failed = json.loads(receipt.read_text())
+                    self.assertEqual(failed["delivery_state"], "pre-dispatch-failed")
+                    self.assertEqual(failed["result_file"], str(result.resolve()))
+                    self.assertIsNone(failed["provider_exit_code"])
+                    self.assertFalse(result.exists())
 
     def test_unknown_human_metrics_missing_project_and_symlink_local_boundary(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

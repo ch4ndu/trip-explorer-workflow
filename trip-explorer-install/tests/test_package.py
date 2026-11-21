@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import selectors
@@ -17,7 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from role_config import validate_role_configuration
+import cmux_role_runner
 from cmux_role_runner import claude_command, codex_command
+from run_report import RUNNER_STAGING, status_path
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -89,6 +93,10 @@ class PackageTest(unittest.TestCase):
         state.mkdir(parents=True, exist_ok=True)
         for source, name in zip(files, ("config.json", "adapters.json", "preflight.json")):
             (state / name).write_text(source.read_text())
+        exclude = project / ".git/info/exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a") as stream:
+            stream.write("\n/.local/trip-explorer/\n")
 
     def test_package_validator(self) -> None:
         result = command(str(SCRIPTS / "validate_package.py"), "--root", str(ROOT))
@@ -409,26 +417,39 @@ class PackageTest(unittest.TestCase):
                 self.assertNotIn("--last", delivered)
 
     def test_runner_rejects_fresh_resume_invalid_ids_and_reused_artifacts_before_launch(self) -> None:
-        for scenario in ("fresh", "invalid", "stale-result", "stale-receipt", "alias"):
+        for scenario in ("fresh", "invalid", "missing-value", "stale-result", "stale-receipt", "alias", "symlink"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 args, env, result, receipt = self.runner_fixture(root, "claude", "print('FINAL')\n", role="final_verifier" if scenario == "fresh" else "code_reviewer")
-                if scenario in ("fresh", "invalid"):
-                    args += ["--resume-session", "11111111-1111-4111-8111-111111111111" if scenario == "fresh" else "--last"]
+                if scenario == "fresh":
+                    args += ["--resume-session", "11111111-1111-4111-8111-111111111111"]
+                elif scenario == "invalid":
+                    args += ["--resume-session=--last"]
+                elif scenario == "missing-value":
+                    args += ["--resume-session", "--last"]
                 elif scenario == "alias":
-                    args[args.index("--completion-file") + 1] = str(result)
+                    args[args.index("--completion-file") + 1] = str(result.parent / ".." / result.parent.name / result.name)
+                elif scenario == "symlink":
+                    receipt.symlink_to(root / "outside-receipt")
                 else:
                     (result if scenario == "stale-result" else receipt).write_text("existing evidence")
                 run = command(*args, env=env)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertFalse((root / "args.json").exists())
+                if scenario in ("fresh", "invalid"):
+                    self.assertEqual(json.loads(receipt.read_text())["delivery_state"], "pre-dispatch-failed")
+                else:
+                    self.assertFalse(status_path(receipt).exists())
                 if scenario.startswith("stale"):
                     self.assertEqual((result if scenario == "stale-result" else receipt).read_text(), "existing evidence")
+                if scenario == "symlink":
+                    self.assertFalse((root / "outside-receipt").exists())
 
     def test_runner_records_provider_failure_empty_result_and_session_mismatch(self) -> None:
         cases = [
             ("claude", "print('diagnostic', file=sys.stderr)\nsys.exit(7)\n", [], 7),
             ("claude", "pass\n", [], 1),
+            ("claude", "print('not a stream event')\n", [], 1),
             ("codex", "print('session id: 11111111-1111-4111-8111-111111111111', file=sys.stderr)\n", [], 1),
             ("codex", "pathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n", [], 1),
             ("codex", "print('session id: 22222222-2222-4222-8222-222222222222', file=sys.stderr)\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n", ["--resume-session", "11111111-1111-4111-8111-111111111111"], 1),
@@ -440,8 +461,182 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(run.returncode, expected, run.stderr)
                 value = json.loads(receipt.read_text())
                 self.assertEqual(value["exit_code"], expected)
+                self.assertEqual(value["provider_exit_code"], 7 if expected == 7 else 0)
+                self.assertEqual(value["delivery_state"], "exited")
+                self.assertLessEqual(value["dispatched_at"], value["provider_exited_at"])
                 self.assertEqual(value["status"], "failed")
                 self.assertNotIn("diagnostic", result.read_text() if result.exists() else "")
+
+    def test_runner_records_safe_rejection_without_provider_dispatch(self) -> None:
+        errors = ("stale-executable", "missing-interpreter", "malformed-config", "invalid-profile",
+                  "missing-prompt", "invalid-prompt", "blocked-staging", "symlink-staging")
+        for setup_error in errors:
+            with self.subTest(setup_error=setup_error), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                args, env, result, receipt = self.runner_fixture(root, "codex", "raise AssertionError\n")
+                adapters_file = root / "project/.agents/trip-explorer/adapters.json"
+                adapters = json.loads(adapters_file.read_text())
+                executable = root / "codex"
+                adapters["adapters"]["codex-cli"]["executable"] = str(executable)
+                adapters_file.write_text(json.dumps(adapters))
+                if setup_error == "stale-executable":
+                    executable.unlink()
+                elif setup_error == "missing-interpreter":
+                    executable.write_text(f"#!{root / 'missing-interpreter'}\n")
+                elif setup_error == "malformed-config":
+                    adapters_file.write_text("{")
+                elif setup_error == "invalid-profile":
+                    config_file = adapters_file.with_name("config.json")
+                    config = json.loads(config_file.read_text())
+                    config["profiles"]["codex-writer"]["model"] = []
+                    config_file.write_text(json.dumps(config))
+                elif setup_error == "missing-prompt":
+                    Path(args[args.index("--prompt-file") + 1]).unlink()
+                elif setup_error == "invalid-prompt":
+                    Path(args[args.index("--prompt-file") + 1]).write_bytes(b"\xff")
+                elif setup_error == "blocked-staging":
+                    (receipt.parent.parent / RUNNER_STAGING).write_text("foreign staging obstruction")
+                else:
+                    (receipt.parent.parent / RUNNER_STAGING).symlink_to(root, target_is_directory=True)
+                run = command(*args, env=env)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertFalse(result.exists())
+                self.assertFalse((root / "args.json").exists())
+                recorded = json.loads(receipt.read_text())
+                # The watcher checks this identity before looking at the exit code or result existence.
+                self.assertEqual(recorded["result_file"], str(result.resolve()))
+                self.assertEqual(recorded["exit_code"], 1)
+                self.assertIsNone(recorded["result_artifact"])
+                self.assertIsNone(recorded["result_sha256"])
+                self.assertEqual(recorded["delivery_state"], "pre-dispatch-failed")
+                self.assertIsNone(recorded["dispatched_at"])
+                self.assertIsNone(recorded["provider_exit_code"])
+                self.assertEqual(recorded["status_persistence"], "ok")
+
+    def test_runner_rejects_prepared_prompt_aliases_before_dispatch(self) -> None:
+        for flag, name in (("--result-file", "prompt.direct"), ("--completion-file", "prompt.direct/receipt")):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                args, env, result, receipt = self.runner_fixture(root, "codex", "raise AssertionError\n")
+                prompt = receipt.parent / "prompt"
+                aliased = receipt.parent / name
+                args[args.index(flag) + 1] = str(aliased)
+                if flag == "--completion-file":
+                    receipt = aliased
+                else:
+                    result = aliased
+                run = command(*args, env=env)
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertIn("staged provider paths must be distinct", run.stderr)
+                record = json.loads(receipt.read_text())
+                self.assertEqual(record["delivery_state"], "pre-dispatch-failed")
+                self.assertEqual(record["result_file"], str(result.resolve()))
+                self.assertEqual(prompt.read_text(), "Perform the assigned role.")
+                self.assertFalse(result.exists())
+                self.assertFalse((root / "args.json").exists())
+
+    def test_runner_checks_exact_staged_paths_for_git_ignore_coverage(self) -> None:
+        for exposed in (None, "prompt.direct", "result", "receipt.json"):
+            with self.subTest(exposed=exposed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                args, env, result, receipt = self.runner_fixture(root, "codex", "raise AssertionError\n")
+                project = root / "project"
+                exclude = project / ".git/info/exclude"
+                exclude.write_text("")
+                env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull)
+                rules = "/.local/trip-explorer/.ignore-probe\n/.local/trip-explorer/test/\n"
+                if exposed:
+                    prefix = f"/.local/trip-explorer/{RUNNER_STAGING}/**/"
+                    rules += f"{prefix}*.*\n{prefix}result\n!{prefix}{exposed}\n"
+                ignore = project / ".gitignore"
+                ignore.write_text(rules)
+                run = command(*args, env=env)
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertIn("Git must ignore private runner staging path", run.stderr)
+                self.assertIn("/test/" + (exposed or "prompt.direct"), run.stderr)
+                self.assertEqual(json.loads(receipt.read_text())["delivery_state"], "pre-dispatch-failed")
+                self.assertFalse(result.exists())
+                self.assertFalse((root / "args.json").exists())
+                self.assertFalse(any(path.is_file() for path in (receipt.parent.parent / RUNNER_STAGING).rglob("*")))
+                self.assertEqual(ignore.read_text(), rules)
+                self.assertEqual(exclude.read_text(), "")
+
+    def test_runner_recovers_file_output_after_console_forwarding_fails(self) -> None:
+        class ClosedConsole(io.StringIO):
+            def write(self, text: str) -> int:
+                if "provider console text" in text:
+                    raise BrokenPipeError("console closed")
+                return super().write(text)
+
+        for writes_result in (True, False):
+            with self.subTest(writes_result=writes_result), tempfile.TemporaryDirectory() as temporary:
+                body = "pathlib.Path(a[a.index('--output-last-message')+1]).write_text('Concrete finding')\n" if writes_result else ""
+                body += "print('provider console text', file=sys.stderr)\n"
+                args, env, result, receipt = self.runner_fixture(Path(temporary), "codex", body)
+                with patch.dict(os.environ, env), patch.object(sys, "argv", args), patch.object(sys, "stderr", ClosedConsole()):
+                    self.assertEqual(cmux_role_runner.main(), 1)
+                record = json.loads(receipt.read_text())
+                self.assertEqual(record["provider_exit_code"], 0)
+                self.assertEqual(record["delivery_state"], "exited")
+                self.assertEqual(record["exit_code"], 1)
+                self.assertEqual(record["status"], "failed")
+                self.assertEqual(record["error"], "console closed")
+                self.assertEqual(record["result_file"], str(result.resolve()))
+                if writes_result:
+                    self.assertEqual(result.read_text(), "Concrete finding")
+                    self.assertEqual(record["result_artifact"], str(result.resolve()))
+                    self.assertEqual(record["result_sha256"], hashlib.sha256(result.read_bytes()).hexdigest())
+                else:
+                    self.assertFalse(result.exists())
+                    self.assertIsNone(record["result_artifact"])
+                    self.assertIsNone(record["result_sha256"])
+
+    def test_runner_preserves_assessment_on_nonzero_provider_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            args, env, result, receipt = self.runner_fixture(Path(temporary), "claude", "final('Concrete finding')\nsys.exit(7)\n")
+            run = command(*args, env=env)
+            self.assertEqual(run.returncode, 7, run.stderr)
+            record = json.loads(receipt.read_text())
+            self.assertEqual(record["status"], "failed")
+            self.assertEqual(record["provider_exit_code"], 7)
+            self.assertEqual(Path(record["result_file"]), result.resolve())
+            self.assertEqual(record["result_artifact"], str(result.resolve()))
+            self.assertEqual(record["result_sha256"], hashlib.sha256(result.read_bytes()).hexdigest())
+            self.assertEqual(result.read_text(), "Concrete finding")
+
+    def test_runner_preserves_result_that_appears_after_path_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            body = "pathlib.Path(os.environ['SHARED_RESULT']).write_text('Prior result')\nfinal('Current result')\n"
+            args, env, result, receipt = self.runner_fixture(Path(temporary), "claude", body)
+            env["SHARED_RESULT"] = str(result)
+            run = command(*args, env=env)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(result.read_text(), "Prior result")
+            record = json.loads(receipt.read_text())
+            self.assertEqual(record["provider_exit_code"], 0)
+            self.assertEqual(record["exit_code"], 1)
+            self.assertEqual(record["result_file"], str(result.resolve()))
+            artifact = Path(record["result_artifact"])
+            self.assertEqual(artifact, result.resolve().parent.parent / RUNNER_STAGING / record["invocation_id"] / "test/result")
+            self.assertEqual(artifact.read_text(), "Current result")
+            self.assertEqual(record["result_sha256"], hashlib.sha256(artifact.read_bytes()).hexdigest())
+
+    def test_runner_does_not_attribute_a_colliding_private_result(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            body = "stage=next(pathlib.Path(os.environ['STAGING']).iterdir())\n(stage/'test/result').write_text('Foreign result')\nfinal('Current result')\n"
+            args, env, result, receipt = self.runner_fixture(root, "claude", body)
+            env["STAGING"] = str(receipt.parent.parent / RUNNER_STAGING)
+            run = command(*args, env=env)
+            self.assertEqual(run.returncode, 1, run.stderr)
+            self.assertFalse(result.exists())
+            record = json.loads(receipt.read_text())
+            self.assertEqual(record["provider_exit_code"], 0)
+            self.assertEqual(record["result_file"], str(result.resolve()))
+            self.assertIsNone(record["result_artifact"])
+            self.assertIsNone(record["result_sha256"])
+            collision = Path(env["STAGING"]) / record["invocation_id"] / "test/result"
+            self.assertEqual(collision.read_text(), "Foreign result")
 
     def test_claude_tool_activity_is_visible_before_result_and_exit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -512,6 +707,38 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(delivered[delivered.index("--resume-session") + 1], args.resume_session)
         self.assertFalse(any(value.args[1] == "new-pane" for value in call.call_args_list))
 
+    def test_cmux_launch_preserves_in_runtime_symlink_paths_for_runner_rejection(self) -> None:
+        import argparse
+        import cmux_observer
+
+        for field in ("prompt_file", "result_file", "completion_file"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                _, env, result, receipt = self.runner_fixture(root, "claude", "final('FINAL')\n")
+                target = receipt.parent / "target"
+                target.mkdir()
+                alias = receipt.parent / "alias"
+                alias.symlink_to(target, target_is_directory=True)
+                prompt = receipt.parent / "prompt"
+                (target / prompt.name).write_text("Foreign prompt")
+                args = argparse.Namespace(workspace="workspace:1", surface="surface:2", role="code_reviewer",
+                                          project=root / "project", prompt_file=prompt, result_file=result,
+                                          completion_file=receipt, resume_session=None)
+                path = alias / getattr(args, field).name
+                setattr(args, field, path)
+                with patch.object(cmux_observer, "cmux_command", return_value=subprocess.CompletedProcess([], 0, "", "")) as call:
+                    self.assertEqual(cmux_observer.launch(args, "cmux"), 0)
+                send = next(value.args for value in call.call_args_list if value.args[1] == "send")
+                delivered = shlex.split(send[-1])
+                flag = "--" + field.replace("_", "-")
+                self.assertEqual(delivered[delivered.index(flag) + 1], str(path))
+                run = command(*delivered[1:delivered.index("--notify-workspace")], env=env)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("must not use symlinks", run.stderr)
+                self.assertFalse((root / "args.json").exists())
+                self.assertFalse(status_path(args.completion_file).exists())
+                self.assertEqual(list(target.iterdir()), [target / prompt.name])
+
     def test_custom_runner_receives_structured_direct_role_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -537,8 +764,9 @@ class PackageTest(unittest.TestCase):
             files[2].write_text(json.dumps(preflight))
             self.installed_role_state(project, files)
             runtime = project / ".local/trip-explorer/test"
-            runtime.mkdir(parents=True)
-            prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
+            prompt = runtime / "inputs/role.prompt.md"
+            prompt.parent.mkdir(parents=True)
+            result, receipt = runtime / "outputs/initial.json", runtime / "evidence/initial.adapter"
             prompt.write_text("Implement only the assigned file.\n")
             captured = root / "captured.txt"
             fake = root / "custom-agent"
@@ -546,6 +774,7 @@ class PackageTest(unittest.TestCase):
                 "#!/usr/bin/env python3\n"
                 "import os,pathlib,sys\n"
                 "p=pathlib.Path(sys.argv[sys.argv.index('--prompt-file')+1])\n"
+                "assert p.name == 'role.prompt.md.direct'\n"
                 "pathlib.Path(os.environ['CAPTURED']).write_text(p.read_text())\n"
                 "print('done')\n"
             )
@@ -556,21 +785,48 @@ class PackageTest(unittest.TestCase):
             delivered = captured.read_text()
             self.assertIn("already the TRIP Explorer workflow's implementer role", delivered)
             self.assertIn("Implement only the assigned file.", delivered)
+            self.assertEqual(json.loads(receipt.read_text())["delivery_state"], "exited")
             session = "11111111-1111-4111-8111-111111111111"
-            resumed_result, resumed_receipt = runtime / "resumed-result", runtime / "resumed-receipt.json"
+            resumed_result = runtime / "outputs/resumed.{completion_file}.json"
+            resumed_receipt = runtime / "evidence/resumed.receipt.json"
             resume_args = [str(SCRIPTS / "cmux_role_runner.py"), "--role", "implementer", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(resumed_result), "--completion-file", str(resumed_receipt), "--resume-session", session]
             rejected = command(*resume_args, env=env)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn("cannot resume without", rejected.stderr)
-            self.assertFalse(resumed_receipt.exists())
-            adapters["adapters"]["custom-cli"]["invocation"]["arguments"] += ["--resume", "{session_id}", "--result", "{result_file}"]
+            rejection = json.loads(resumed_receipt.read_text())
+            self.assertEqual(rejection["delivery_state"], "pre-dispatch-failed")
+            self.assertEqual(rejection["result_file"], str(resumed_result.resolve()))
+            self.assertIsNone(rejection["result_artifact"])
+            self.assertFalse(resumed_result.exists())
+            resumed_receipt = resumed_receipt.with_name("continued.receipt.json")
+            resume_args[resume_args.index("--completion-file") + 1] = str(resumed_receipt)
+            adapters["adapters"]["custom-cli"]["invocation"]["arguments"] += ["--resume", "{session_id}", "--result", "{result_file}", "--completion", "{completion_file}"]
             (project / ".agents/trip-explorer/adapters.json").write_text(json.dumps(adapters))
-            fake.write_text("#!/usr/bin/env python3\nimport pathlib,sys\na=sys.argv\nassert a[a.index('--resume')+1] == '11111111-1111-4111-8111-111111111111'\nprint('progress only')\npathlib.Path(a[a.index('--result')+1]).write_text('clean final')\n")
+            fake.write_text(
+                "#!/usr/bin/env python3\n"
+                "import pathlib,sys\n"
+                "a=sys.argv\n"
+                "assert a[a.index('--resume')+1] == '11111111-1111-4111-8111-111111111111'\n"
+                "prompt=pathlib.Path(a[a.index('--prompt-file')+1])\n"
+                "result=pathlib.Path(a[a.index('--result')+1])\n"
+                "receipt=pathlib.Path(a[a.index('--completion')+1])\n"
+                "base=prompt.parent.parent\n"
+                "assert prompt.relative_to(base).as_posix() == 'inputs/role.prompt.md.direct'\n"
+                "assert result.relative_to(base).as_posix() == 'outputs/resumed.{completion_file}.json'\n"
+                "assert receipt.relative_to(base).as_posix() == 'evidence/continued.receipt.json'\n"
+                "print('progress only')\n"
+                "result.write_text('clean final')\n"
+                "receipt.write_text('provider-owned data')\n"
+            )
             resumed = command(*resume_args, env=env)
             self.assertEqual(resumed.returncode, 0, resumed.stderr)
             self.assertIn("progress only", resumed.stdout)
             self.assertEqual(resumed_result.read_text(), "clean final")
-            self.assertEqual(json.loads(resumed_receipt.read_text())["native_session_id"], session)
+            completion = json.loads(resumed_receipt.read_text())
+            self.assertEqual(completion["native_session_id"], session)
+            self.assertEqual(completion["result_artifact"], str(resumed_result.resolve()))
+            staged_receipt = runtime.parent / RUNNER_STAGING / completion["invocation_id"] / "test/evidence/continued.receipt.json"
+            self.assertEqual(staged_receipt.read_text(), "provider-owned data")
 
     def test_validator_rejects_missing_companion_skill(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

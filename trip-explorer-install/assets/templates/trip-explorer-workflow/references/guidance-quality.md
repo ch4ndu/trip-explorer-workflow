@@ -149,6 +149,12 @@ cannot meet an accepted requirement calls for revisiting the affected decision.
 A new subsystem, material architecture change, or unrelated defect follows the
 existing scope-expansion rules.
 
+When findings recur in the same area, distinguish a bounded implementation
+defect from disputed ownership, design or an unresolved product tradeoff.
+Bring alternatives and evidence to the responsible owner before another repair
+when the premise or accepted decision is in dispute. Preserve the unchanged
+evidence and prior decisions in the same program.
+
 Pause only affected work when safe independent work remains. State the changed
 evidence, its decision impact, and the next unresolved question. Do not restart
 the entire plan or repeat valid checks solely because execution became
@@ -184,3 +190,25 @@ behavior, proportionate permanent maintenance, and the smallest adequate
 solution. Smallest adequate does not mean smallest diff; a justified structural
 fix remains possible through existing approval rules. Do not replace these
 checks with subjective staff-engineer approval or unbounded elegance criteria.
+
+## Essential code readability contract
+
+Apply explicit project rules for code comments and documentation, including
+required public API documentation, throughout implementation, repair, review,
+and final conformance. Use the following defaults wherever project rules leave
+the choice open.
+
+Let names and structure explain ordinary control flow. Keep comments brief
+and use them for details the code alone cannot readily convey, such as
+contracts, invariants, rationale, lifecycle or concurrency constraints,
+security boundaries, external-system behavior, and platform limitations.
+Improve unclear names or structure where that can carry the meaning, and
+judge comments by their contribution to understanding.
+
+Include the applicable project rules and these defaults in each implementation
+and accepted-finding repair prompt. At handoff and during integration, inspect
+changed comments and documentation together with the code they describe.
+Require the independent reviewer to cite concrete readability findings and
+check applicable project documentation requirements. Final manager conformance
+checks the changed code and documentation against the same project rules and
+defaults.

@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.14.2-blue)
+![Version](https://img.shields.io/badge/version-0.15.0-blue)
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
 ![Providers](https://img.shields.io/badge/providers-configurable-10A37F)
@@ -496,17 +496,19 @@ needed. During the first run, expect this sequence:
 1. The manager performs a bounded repository scope census and launches Explorer
    only when the deterministic activation gate is met.
 2. The manager presents a concrete plan after independent Plan review.
-3. You approve, reject, or revise that plan.
-4. The manager separately asks for implementation authorization.
-5. The configured Implementer/fixer makes the bounded changes.
-6. Independent Code review, applicable checks, and a fresh Final verifier
+3. The manager asks “Approve and implement revision N within this scope?” A yes
+   approves that revision and authorizes the scoped work. You can also request
+   changes, accept the plan for later, or decline.
+4. The configured Implementer/fixer makes the bounded changes.
+5. Independent Code review, applicable checks, and a fresh Final verifier
    inspect the candidate.
-7. The manager compares the delivered behavior with your actual request and
+6. The manager compares the delivered behavior with your actual request and
    reports what is verified, unverified, or still incomplete.
 
-Those two approvals are deliberately separate. Approving a plan does not start
-edits, and authorizing edits does not authorize commits, pushes, tags, releases,
-device runs, or destructive actions.
+The manager can resume using the original grant and matching plan. A material
+change outside its scope returns for one decision on the revised plan.
+Git integration, publication, device runs and destructive operations each
+require authority for that action.
 
 ## The heart of the workflow: `AGENTS.md`
 
@@ -588,7 +590,7 @@ flowchart TD
     E --> P
     P --> PR{"Plan reviewer<br/>read-only · retained"}
     PR -->|"changes requested"| P
-    PR -->|"approved"| A{"User approves plan<br/>and authorizes implementation"}
+    PR -->|"approved"| A{"Approve and implement<br/>this revision?"}
     A --> I["Implementer/fixer<br/>workspace-write · retained"]
     I --> M
     M --> CR{"Code reviewer<br/>read-only · retained"}
@@ -598,9 +600,9 @@ flowchart TD
     V -->|"verified"| F["Manager checks request<br/>and reports completion"]
 ```
 
-Planning approval and implementation authorization remain separate. Permission
-to implement does not imply permission to commit, push, merge, tag, publish,
-release, run a device, or perform another external or destructive action.
+The ordinary production path uses one manual decision after independent plan
+review. An existing scoped program grant can cover that decision. A plan-only
+reply holds edits until the user authorizes implementation.
 
 ## Provider and model selection
 
@@ -686,29 +688,20 @@ rather than trusting totals inferred from the current collector.
 
 #### Latest tested snapshot
 
-The built-in launchers were qualified against **Codex 0.169.0** and
-**Claude Code 2.1.325**, the latest stable versions checked on 2026-11-16 against
-the official release metadata for
-[Codex](https://github.com/openai/codex/releases/tag/rust-v0.169.0) and
-[Claude Code](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
-Both CLIs accept the existing launcher arguments for retained, resumed, fresh,
-and writer calls. No launcher flag changes or model substitutions are required.
+On 2026-11-19, the built-in launchers passed all eight argument checks and all
+eight live macOS probes against the latest stable releases of
+[Codex 0.170.0](https://github.com/openai/codex/releases/tag/rust-v0.170.0) and
+[Claude Code 2.1.328](https://github.com/anthropics/claude-code/releases/tag/v2.1.328).
+Codex ran with `gpt-6.1-sol` at low effort. Claude ran with `claude-opus-5-5`
+at max effort using a project-local macOS ARM64 binary.
 
-Eight live adapter probes on macOS passed on 2026-11-16 and exercised
-retained-session recall, fresh-session separation, read-only restrictions,
-allowed writes, and final-result capture using `gpt-6.1-sol` at low effort and
-`claude-opus-5-5` at max effort. Claude was tested with a version-pinned native
-macOS ARM64 binary without changing the normal installed CLI. This run does
-not qualify Fable or other untested profiles on Claude Code 2.1.325.
-Codex rejected an actual write attempt;
-Claude reported exactly Read/Grep/Glob with `dontAsk` permission mode on first,
-resumed, and fresh read-only calls, and the forbidden file remained absent.
-This is tool-level restriction evidence, not independent OS-level write-denial
-evidence.
-These probes exercised production command
-builders and output collectors; runner receipt/error handling is covered by
-fixture tests. They do not establish compatibility for every model, effort,
-adapter, or operating system.
+Both CLIs resumed the exact saved session and recalled its token after the
+input file was removed. Fresh sessions returned `UNKNOWN`. Both writer calls
+created the expected file, and the production collectors captured the expected
+final answers. In read-only mode, Codex rejected an attempted write. Claude
+exposed only Read, Grep, and Glob under `dontAsk` on the initial, resumed, and
+fresh calls. The forbidden file stayed absent. The Claude check establishes
+tool-level restrictions. Fixture tests cover runner receipts and error handling.
 The probes do not independently exercise every built-in tool or deprecated
 tool alias, project trust/MCP activation, or network confinement.
 These are dated tested snapshots, not an exclusive support list or a claim that
@@ -751,8 +744,11 @@ previous process has exited. The runner never selects the latest session.
   Custom-adapter stdout is forwarded with stderr kept separate. Custom
   adapters that mix progress into stdout must write their final answer to
   `{result_file}` themselves. Atomic completion receipts include requested
-  settings, session ID and its source, resume status, provider exit code,
-  runner status, and result location. Zero provider exit without a nonempty
+  settings, session ID and its source, resume status, observed provider exit,
+  runner status and the requested result path. After a failed publication,
+  verify the recorded `result_artifact` against its `result_sha256` before
+  using partial output.
+  A file left at the requested path may belong to another invocation. Zero provider exit without a nonempty
   result is a failure; a receipt is evidence, never an approval verdict.
 
 Claude's role pane now looks like this (illustrative paths and messages):
@@ -796,20 +792,30 @@ provider interfaces.
    a qualifying multi-module/platform/contract/repository-wide/large-structural
    scope, an unresolved census, or a later deterministic rescue condition.
 2. The manager drafts a concrete plan and the configured Plan reviewer
-   challenges it.
-3. The user approves the exact plan and separately authorizes implementation.
+   checks the acceptance path through the real consumer and identifies any
+   evidence that requires a later artifact, device or operator.
+3. The user approves and authorizes the reviewed revision in one decision.
 4. One retained Implementer/fixer owns tightly coupled work. Multiple writers
    are allowed only for genuinely independent, exact-file lanes with frozen
    shared seams.
 5. The manager integrates once and runs focused invalidated checks.
 6. The independent Code reviewer reviews the complete candidate. Accepted
-   findings return to the configured Implementer/fixer for one consolidated
-   repair and retained recheck.
+   findings return to the Implementer/fixer for consolidated repair and a
+   focused recheck. Each task can use up to five code-review calls without
+   another permission prompt, including any code recheck after final repair.
+   Stop when the reviewer approves or the five calls are spent.
 7. The manager freezes the candidate and runs the applicable post-review
    verification matrix.
-8. A fresh Final verifier checks the frozen candidate.
+8. A fresh Final verifier checks the frozen production candidate. A disputed
+   finding may receive one focused reconsideration with decisive evidence
+   against unchanged inputs. The workflow reference defines the attempt limits.
 9. The manager re-reads the user's actual request, reconciles every requested
    behavior with evidence, and owns the final completion decision.
+
+For an expressly reversible diagnostic, agree on the hypothesis, target artifact,
+measurement control, stop condition and restoration path. Use focused checks
+and independent review of consequential measurement logic. Production promotion
+goes through the ordinary production gates.
 
 The installed test-coverage policy controls the expected automated evidence for
 every task. Existing deterministic test seams are preferred; new harnesses,
@@ -825,16 +831,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.14.2
+mkdir -p .local/trip-explorer/upgrade-source/0.15.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.14.2/
+      .local/trip-explorer/upgrade-source/0.15.0/
 ```
 
-Replace `0.14.2` with the version you actually downloaded. Then invoke the
+Replace `0.15.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.14.2/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.15.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -860,10 +866,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.14.2/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.15.0/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.14.2/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.14.2
+  --candidate .local/trip-explorer/upgrade-source/0.15.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.15.0
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -881,8 +887,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.14.2/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.14.2/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.15.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.15.0/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -901,9 +907,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.14.2.zip
+  --output .local/dist/trip-explorer-workflow-0.15.0.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.14.2.zip
+  --verify .local/dist/trip-explorer-workflow-0.15.0.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -915,8 +921,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.14.2/`, then give the extracted
-`trip-explorer-workflow-0.14.2/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.15.0/`, then give the extracted
+`trip-explorer-workflow-0.15.0/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.

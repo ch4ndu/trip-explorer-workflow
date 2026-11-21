@@ -55,15 +55,17 @@ When Python is available, the staged package's optional helper saves this
 comparison without executing candidate code or changing the active installation:
 
 ```sh
-python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
+candidate=/path/to/trip-explorer-install
+target_version=$(cat "$candidate/VERSION")
+python3 "$candidate/scripts/upgrade_preview.py" \
   --project /path/to/project \
-  --candidate /path/to/trip-explorer-install \
-  --output /path/to/project/.local/trip-explorer/upgrade-preview/0.14.2
+  --candidate "$candidate" \
+  --output /path/to/project/.local/trip-explorer/upgrade-preview/"$target_version"
 ```
 
 The complete candidate must include `runtime-files.json`. For an already staged
 generic tree, replace `--candidate` with `--new-base /path/to/new-base
---target-version 0.14.2`. Use the candidate's actual version and a fresh output
+--target-version "$target_version"`. Use the candidate's actual version and a fresh output
 directory. Missing or unverifiable old bases require explicit migration, never
 an assumed three-way merge. The optional manifest `skills_root` identifies the
 host's skill directory; its default is `.agents/skills`.
@@ -99,7 +101,7 @@ Generate a new preview from the same source package and add these arguments:
 ```sh
 --resolved-candidate /path/to/project/.local/reconciled-workflow \
 --resolutions /path/to/project/.local/resolutions.json \
---output /path/to/project/.local/trip-explorer/upgrade-preview/0.14.2-resolved
+--output /path/to/project/.local/trip-explorer/upgrade-preview/"$target_version"-resolved
 ```
 
 Replace the original `--output`; do not pass it twice. The helper requires a
@@ -124,8 +126,15 @@ doctor or equivalent host checks, including the custom adapter's documented
 safe identity check when applicable. For native profiles compare the available
 host identity and adapter fingerprint, disclose missing stable identity, and
 assess continuity as described in [init preflight](../trip-explorer-init/SKILL.md#invocation-preflight).
-Re-run live preflight only for profiles affected by an approved adapter/schema
-change, unverified required identity, executable/CLI-version or native-runtime
+For custom CLI wrappers, compare how both runner versions supply the prompt,
+result and completion paths. The incoming runner mirrors their names and
+runtime-relative layout inside a private per-invocation directory. Check wrappers
+that use an absolute directory, read unstaged siblings or publish receipts
+directly. A wrapper that writes its result must accept `{result_file}`. Exercise the configured
+arguments and result collection in the affected profile's preflight.
+
+Re-run live preflight only for profiles affected by an adapter invocation change,
+an approved adapter/schema change, unverified required identity, executable/CLI-version or native-runtime
 drift, or unestablished native continuity, under existing live-call
 authorization, and require success before activation. An absent stable native
 identifier alone is not evidence of drift; do not invent a version check.
@@ -181,7 +190,7 @@ with no unresolved conflicts, run:
 
 ```sh
 python3 /path/to/trip-explorer-install/scripts/upgrade_preview.py \
-  --check /path/to/project/.local/trip-explorer/upgrade-preview/0.14.2/proposal.json
+  --check /path/to/project/.local/trip-explorer/upgrade-preview/"$target_version"/proposal.json
 ```
 
 The helper fails on source or artifact drift and on unresolved conflicts. If

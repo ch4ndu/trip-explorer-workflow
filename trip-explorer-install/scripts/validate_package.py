@@ -95,76 +95,26 @@ def main() -> int:
             except SyntaxError as error:
                 problems.append(f"invalid Python syntax: {source.name}: {error}")
         template = (root / "assets/templates/trip-explorer-workflow/SKILL.md").read_text()
-        explorer_activation = (root / "assets/templates/trip-explorer-workflow/references/explorer-activation.md").read_text()
-        normalized_explorer_activation = " ".join(explorer_activation.split())
         forbidden = ("JellyScope", "Jellyfin", "shared-ui", "desktop-app", "./gradlew", "scripts/verify.sh")
         for value in forbidden:
             if value in template:
                 problems.append(f"generic template contains project-specific text: {value}")
-        if len(template.splitlines()) >= 500:
-            problems.append("generic workflow must remain below 500 lines")
-        required_terms = (
-            "program-sized",
-            "final_repair_round",
-            "code_round==5",
-            "Start one overall monotonic timer",
-            "three slowest units",
-            "exclusive top-level phase",
-            "acceptance matrix",
-            "verification receipt",
-            "No phase has a time budget",
-            "cmux_observer.py",
-            "cmux_role_runner.py",
-            "selected provider's ordinary console",
-            "`--output-format stream-json --verbose`",
-            "`claude_console.py`",
-            "Never launch a workflow role through `TRIP-*`",
-            "Never send prompt, correction, stop, or follow-up prose directly",
-            "never call `cmux markdown` or `cmux diff`",
-            "manager alone declares completion",
-            "roles.<role>.profile",
-            "Required session",
-            "never resumes another role",
-            "ownership/dependency map",
-            "one build owner",
-            "New automated tests default to zero",
-            "Installed test coverage policy",
-            "Honor `testing.coverage` for every task",
-            "`moderate`: require focused causal coverage",
-            "`extensive`: plan comprehensive automated coverage",
-            "selected test coverage profile",
-            "second new test",
-            "one initial review",
-            "one retained focused recheck",
-            "scoped hashes",
-            "post-review final matrix",
-            "Essential code readability contract",
-            "Prefer fewer comments",
-            "ordinary control flow, assignments, delegation",
-            "Do not add KDoc merely because a declaration is public",
-            "Retained comments and KDoc are brief",
-            "Judge comments by meaning rather than count",
-            "every implementation and accepted-finding repair prompt",
-            "every added or changed comment and KDoc",
-            "Explorer is conditional, never a routine relay",
-            "references/explorer-activation.md",
-            "Explorer not invoked",
-            "Final Explorer not invoked",
-        )
-        for value in required_terms:
-            if value not in template:
-                problems.append(f"generic workflow missing contract: {value}")
-        for value in (
-            "Bounded scope census",
-            "Production edits span two or more build modules",
-            "expected non-mechanical production edit set exceeds eight files",
-            "same verification gate still fails after two consecutive repair attempts",
-            "One rescue is the default maximum",
-            "Target at most about 800 words",
-            "manager reads avoided",
-        ):
-            if value not in normalized_explorer_activation:
-                problems.append(f"Explorer activation reference missing contract: {value}")
+        templates = root / "assets/templates"
+        workflow = templates / "trip-explorer-workflow"
+        for document in sorted(templates.rglob("*.md")):
+            for target in re.findall(r"\]\(([^)\s]+)\)", document.read_text()):
+                relative = target.partition("#")[0]
+                if not relative or relative.startswith("/") or "://" in relative:
+                    continue
+                destination = (document.parent / relative).resolve()
+                if not destination.is_relative_to(templates) or not destination.is_file():
+                    problems.append(f"broken installed link in {document.relative_to(root)}: {target}")
+        # These identifiers bind the instructions to configuration and persisted
+        # task records. Editorial wording and line wrapping can change freely.
+        guidance = "\n".join(path.read_text() for path in sorted(workflow.rglob("*.md")))
+        for identifier in ("roles.<role>.profile", "testing.coverage", "final_repair_round"):
+            if identifier not in guidance:
+                problems.append(f"workflow guidance missing contract identifier: {identifier}")
         installer = (root / "scripts/install.py").read_text()
         for value in ("--config-file", "--adapters-file", "--preflight-file", "validate_role_configuration"):
             if value not in installer:

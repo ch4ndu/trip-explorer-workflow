@@ -10,9 +10,12 @@ commands, platform gates, and final report language.
 
 ## Required invariants
 
-- Keep production work read-only until exact-plan approval and separate implementation
-  authorization. Manager-owned local task reports may be written during planning;
-  delegated read-only roles remain read-only.
+- After independent review, ask once whether to approve and implement the
+  exact revision within the stated scope. Record the user's original decision
+  against that plan. Honor plan-only replies, holds, revocations, explicit
+  standing grants and deliberately stricter project policies. Recover legacy
+  grants on resume. A material change outside the grant needs a new decision.
+  The manager may write local planning records while production is read-only.
 - Require an explicit `reports.format` choice (`md` or `html`) during installation
   and offer to retain or change it during upgrades. Use the shared
   [report contract](../assets/templates/trip-explorer-workflow/references/reports.md)
@@ -36,9 +39,13 @@ commands, platform gates, and final report language.
   framework, dependency, permanent harness, exhaustive low-value permutations,
   or materially disproportionate test growth. Do not run a device, emulator,
   simulator, or live runtime path unless explicitly authorized.
-- Run one initial code review, one consolidated repair, and one retained
-  recheck automatically. Any third call requires explicit maintainer authority
-  and remains inside the five-call absolute cap.
+- Count delivered attempts and substantive reviews separately. Plan review has two
+  automatic substantive rounds. Every task can use all five code-review
+  deliveries as needed without additional permission, including any code
+  recheck after final repair. Stop on approval or at the ceiling. One proven terminal
+  infrastructure failure can receive a bounded replacement after recovery.
+  Ambiguous dispatch stops replacement. Apply the workflow's cumulative
+  ceilings across aliases, resumes and provider changes, including final repair.
 - Track drift in owned/shared/protected paths and freeze the aggregate candidate
   once; unrelated outside-scope drift does not invalidate every lane.
 - Run focused invalidated checks during development and one post-review final
@@ -60,22 +67,15 @@ commands, platform gates, and final report language.
 - Reuse an idle role pane only through the observer's launch action. Never send
   prompt or control prose directly to a pane because its shell will execute the
   text after the prior agent process exits.
-- Keep active user updates within 60 seconds and require causal controls for
-  focused behavior tests.
+- Report meaningful state changes. Use completion notifications while waiting.
+  Require causal controls for focused behavior tests.
 - Do not infer commit, push, merge, tag, version, publish, release, device, or
   destructive authorization from implementation authorization.
-- Treat concise comment/KDoc discipline as an essential installed invariant.
-  Prefer fewer comments: names and structure explain the normal path, and
-  ordinary control flow, assignments, delegation, or already-clear behavior
-  receives no explanatory comment or automatic KDoc. Improve naming or
-  structure first when that can carry the meaning without adding unjustified
-  abstraction. Brief comments remain for non-obvious contracts, invariants,
-  rationale, lifecycle or concurrency constraints, security boundaries,
-  external-system behavior, and platform limitations; they never narrate code
-  or restate the next line. Enforce this in writer handoff, manager integration,
-  independent code review, and final conformance. A target project may
-  strengthen the rule but must not remove it or replace semantic review with a
-  comment quota.
+- Follow the project's documentation conventions, including required public API
+  comments. Keep explanations accurate when behavior changes.
+- For a reversible diagnostic, record the hypothesis, representative artifact,
+  control and restoration path. Follow the ordinary gates on production promotion.
+  Preserve independent fresh verification for consequential production changes.
 
 ## Project configuration
 
@@ -115,11 +115,8 @@ adapter, writes the clean final response, atomic status metadata and completion
 receipt for manager orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
 
-CLI compatibility is capability-based. Codex 0.169.0 and Claude Code 2.1.325
-(checked 2026-11-16) are tested snapshots, not an allowlist, minimum, or maximum.
-Eight live macOS probes passed using `gpt-6.1-sol` at low effort and
-`claude-opus-5-5` at max effort through unchanged production builders and
-collectors. Fable and other untested profiles remain unqualified by this run.
+CLI compatibility is capability-based. The package release notes record dated
+qualification results with the CLI versions and profiles that were exercised.
 An unlisted version is eligible when its selected adapter passes exact-profile
 preflight for model acceptance, enforced authority, required session behavior,
 and clean final-result capture. No guarantee covers every past or future CLI:

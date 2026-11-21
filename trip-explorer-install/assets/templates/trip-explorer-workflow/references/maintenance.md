@@ -39,9 +39,11 @@ Read the installed upgrade skill. A newer package's helper can create a saved
 proposal even when the older installed runtime lacks it:
 
 ```sh
-python3 /path/to/new/trip-explorer-install/scripts/upgrade_preview.py \
-  --project . --candidate /path/to/new/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.13.0
+candidate=/path/to/new/trip-explorer-install
+target_version=$(cat "$candidate/VERSION")
+python3 "$candidate/scripts/upgrade_preview.py" \
+  --project . --candidate "$candidate" \
+  --output .local/trip-explorer/upgrade-preview/"$target_version"
 ```
 
 The preview follows `reports.format`; use `--report-format md|html` for a newly

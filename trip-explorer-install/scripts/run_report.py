@@ -15,11 +15,13 @@ import tempfile
 import time
 import uuid
 from collections import defaultdict
+from contextlib import suppress
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
 STATUS_SUFFIX = ".status.json"
+RUNNER_STAGING = ".runner-staging"
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 MODEL_TOKEN_FIELDS = dict(zip(TOKEN_FIELDS, ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")))
 TOOLS = {"Read", "Grep", "Glob", "Bash", "Edit", "Write", "Agent", "Task", "WebFetch", "WebSearch", "NotebookEdit", "ToolSearch"}
@@ -89,6 +91,16 @@ def status_path(completion: Path) -> Path:
     return completion.with_name(completion.name + STATUS_SUFFIX)
 
 
+def runtime_records(root: Path):
+    for directory, children, files in os.walk(root):
+        current = Path(directory)
+        if current == root:
+            children[:] = [name for name in children if name.casefold() != RUNNER_STAGING]
+            files = [name for name in files if name.casefold() != RUNNER_STAGING]
+        for name in files:
+            yield current / name
+
+
 class RuntimeStatus:
     def __init__(self, completion: Path, identity: dict, *, structured_tools: bool):
         self.path = status_path(completion)
@@ -100,6 +112,8 @@ class RuntimeStatus:
             "first_activity_seconds": None, "last_activity_seconds": None,
             "last_activity": None, "activity_count": 0, "tool_counts_known": structured_tools,
             "tool_counts": {}, "status_persistence": "ok",
+            "delivery_state": "unknown", "dispatched_at": None,
+            "provider_exited_at": None, "provider_exit_code": None,
         }
         # A failed initial write prevents launch; later failures never abandon a running child.
         atomic_json(self.path, self.value, exclusive=True)
@@ -109,8 +123,22 @@ class RuntimeStatus:
             atomic_json(self.path, self.value)
         except OSError:
             if self.value["status_persistence"] != "failed":
-                print("[TRIP status] Metadata update failed; await the completion receipt.", file=sys.stderr, flush=True)
+                with suppress(OSError):
+                    print("[TRIP status] Metadata update failed; inspect the terminal receipt.", file=sys.stderr, flush=True)
             self.value["status_persistence"] = "failed"
+
+    def dispatched(self) -> None:
+        self.value.update(delivery_state="dispatched", dispatched_at=dt.datetime.now(dt.timezone.utc).isoformat())
+        self.publish()
+
+    def provider_exited(self, returncode: int) -> None:
+        self.value.update(delivery_state="exited", provider_exited_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+                          provider_exit_code=returncode)
+        self.publish()
+
+    def rejected_before_dispatch(self) -> None:
+        self.value.update(delivery_state="pre-dispatch-failed")
+        self.publish()
 
     def activity(self, kind: str, tool: str | None = None) -> None:
         if kind not in ACTIVITIES:
@@ -187,7 +215,7 @@ def read_runs(project: Path) -> list[dict]:
         return runs
     statuses, receipts = {}, {}
     # Only bounded JSON objects carrying this runtime's markers become report rows.
-    for path in sorted(root.rglob("*")):
+    for path in sorted(runtime_records(root)):
         if any(parent.is_symlink() for parent in (path, *path.parents) if parent != project and project in parent.parents):
             continue
         value = read_json(path)
@@ -203,8 +231,7 @@ def read_runs(project: Path) -> list[dict]:
             receipts[path] = value
     for receipt_path in sorted(statuses.keys() | receipts.keys()):
         status = statuses.get(receipt_path)
-        # Completion filenames need not end in .json; statuses give their exact sibling path.
-        receipt = receipts.get(receipt_path) or (read_json(receipt_path) if status else None)
+        receipt = receipts.get(receipt_path)
         identity = status or receipt
         invocation = identity["invocation_id"]
         valid = bool(receipt and receipt.get("record_type") == "trip-role-completion"
@@ -220,10 +247,33 @@ def read_runs(project: Path) -> list[dict]:
         run = {key: clean_label(source.get(key)) for key in ("role", "profile", "provider", "adapter", "model")}
         run.update(invocation_id=invocation, completion_file=str(receipt_path), status_file=str(status_path(receipt_path)),
                    status=receipt["status"] if valid else "unknown", completion_authoritative=valid,
-                   last_observed_state=clean_label(status.get("state")) if status else "status-file-unavailable",
-                   guidance="Completion receipt verified." if valid else "No matching terminal receipt; inspect before deciding whether to resume. Never infer safe retry.")
+                   last_observed_state=clean_label(status.get("state")) if status else "status-file-unavailable")
         for key in ("started_at", "ended_at", "first_activity_at", "last_activity_at"):
             run[key] = timestamp(source.get(key))
+        run["dispatched_at"] = timestamp(source.get("dispatched_at"))
+        run["provider_exited_at"] = timestamp(source.get("provider_exited_at"))
+        run["provider_exit_code"] = None
+        run["delivery_state"] = "unknown"
+        if (valid and source.get("status_persistence") != "failed" and run["dispatched_at"]
+                and source.get("delivery_state") in ("dispatched", "exited")):
+            run["delivery_state"] = "dispatched"
+            if (source["delivery_state"] == "exited" and run["provider_exited_at"]
+                    and type(source.get("provider_exit_code")) is int):
+                run["delivery_state"] = "exited"
+                run["provider_exit_code"] = source["provider_exit_code"]
+        elif (valid and receipt["status"] == "failed" and source.get("status_persistence") == "ok"
+              and source.get("delivery_state") == "pre-dispatch-failed"
+              and source.get("dispatched_at") is None and source.get("provider_exited_at") is None
+              and source.get("provider_exit_code") is None):
+            run["delivery_state"] = "pre-dispatch-failed"
+        run["runner_exit_code"] = receipt["exit_code"] if valid else None
+        run["status_persistence"] = source.get("status_persistence") if source.get("status_persistence") in ("ok", "failed") else "unknown"
+        if not valid or run["status_persistence"] == "failed":
+            run["guidance"] = "Delivery recovery is ambiguous. Inspect the original attempt before taking action."
+        elif run["delivery_state"] == "unknown":
+            run["guidance"] = "Completion receipt verified. Provider delivery was not established."
+        else:
+            run["guidance"] = "Completion receipt verified. Verify result provenance before inspecting any assessment."
         activity = source.get("last_activity")
         run["last_activity"] = activity if isinstance(activity, str) and activity in ACTIVITIES else None
         for key in ("duration_seconds", "first_activity_seconds", "last_activity_seconds", "activity_count"):
@@ -349,6 +399,9 @@ def main() -> int:
         for run in runs:
             print(f"{run['role']} | {run['profile']} | {run['status']} | {run['completion_file']}")
             print(f"  {run['guidance']} Last observed: {run['last_observed_state']}; activity count: {run['activity_count']}.")
+            provider_rc = run['provider_exit_code'] if run['provider_exit_code'] is not None else "unknown"
+            runner_rc = run['runner_exit_code'] if run['runner_exit_code'] is not None else "unknown"
+            print(f"  Delivery: {run['delivery_state']}; provider exit: {provider_rc}; runner exit: {runner_rc}.")
         for group in report["summary"]["groups"]:
             duration = f"{group['duration_seconds']:.2f}s" if group["duration_seconds"] is not None else "unknown"
             cost = f"${group['estimated_cost_usd']:.6f}" if group["estimated_cost_usd"] is not None else "unknown"

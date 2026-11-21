@@ -71,3 +71,38 @@ fake. Do not count a mock that independently returns the expected denial, a
 compile-only check, or an assertion disconnected from the production path. This
 rule does not authorize a new integration harness, server fixture, simulator,
 emulator, or device run.
+
+## Installed test coverage policy
+
+Honor `testing.coverage` for every task and accepted review repair:
+
+- `minimal`: New automated tests default to zero. Name the shortest exact
+  manual validation path and add at most one cheap causal test only for a
+  meaningful deterministic app-owned risk that existing evidence does not
+  protect and that reuses existing seams.
+- `moderate`: require focused causal coverage for meaningful deterministic
+  changed behavior or accepted defects using existing seams. Reuse or repair
+  sufficient tests; add tests only for genuine behavior-coverage gaps.
+  Cover the primary success path plus the most relevant failure or boundary;
+  document why any meaningful behavior remains manual-only.
+- `extensive`: plan comprehensive automated coverage for relevant success,
+  failure, boundary, regression, and interaction paths across affected
+  app-owned layers and platforms wherever deterministic existing seams permit.
+  Explicitly identify any remaining manual, device, or external-system boundary.
+
+The selected profile governs the plan matrix, every writer and repair prompt,
+manager integration, independent code review, verification receipts, and final
+conformance. It is an expectation level, not a line/branch percentage promise
+or a mechanical test-count quota. Apply [meaningful behavior testing](#meaningful-behavior-testing)
+for test selection, TDD, bug fixes, existing-test changes, and causal evidence.
+
+Under `minimal`, pause before a second new test for one bounded outcome, more than
+three across a program-sized task, or roughly 100 test/support lines for one
+outcome. Under every profile, pause before adding a test-only production seam,
+new fake/helper framework, scheduler model, dependency, integration/server/
+device harness, duplicated bootstrap, exhaustive low-value permutations, or
+test growth materially disproportionate to the selected profile and risk.
+Report the unmet coverage expectation, smallest adequate approach, projected
+footprint/runtime/maintenance, and recommendation. The coverage selection never
+authorizes a device run or permanent support system; obtain separate approval
+or report the accepted gap. Reviewer severity never bypasses this gate.
