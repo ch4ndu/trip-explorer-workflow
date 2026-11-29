@@ -18,6 +18,10 @@
 - Record why a writer made no edits and link repairs caused by an omitted
   assignment to the original handoff. The shorter workflow guide points to
   the relevant reporting and verification instructions at each decision.
+- On 2026-11-28, the built-in launchers passed all eight argument checks and
+  all eight live macOS probes with Codex 0.172.0 and Claude Code 2.1.332.
+  Both verified exact-session recall, fresh-session isolation, read-only
+  restrictions, workspace writes, and final-answer capture.
 
 # 0.14.3
 

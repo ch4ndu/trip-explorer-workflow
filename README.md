@@ -688,10 +688,10 @@ rather than trusting totals inferred from the current collector.
 
 #### Latest tested snapshot
 
-On 2026-11-19, the built-in launchers passed all eight argument checks and all
-eight live macOS probes against the latest stable releases of
-[Codex 0.170.0](https://github.com/openai/codex/releases/tag/rust-v0.170.0) and
-[Claude Code 2.1.328](https://github.com/anthropics/claude-code/releases/tag/v2.1.328).
+On 2026-11-28, the built-in launchers passed all eight argument checks and all
+eight live macOS probes against
+[Codex 0.172.0](https://github.com/openai/codex/releases/tag/rust-v0.172.0) and
+[Claude Code 2.1.332](https://github.com/anthropics/claude-code/releases/tag/v2.1.332).
 Codex ran with `gpt-6.1-sol` at low effort. Claude ran with `claude-opus-5-5`
 at max effort using a project-local macOS ARM64 binary.
 
