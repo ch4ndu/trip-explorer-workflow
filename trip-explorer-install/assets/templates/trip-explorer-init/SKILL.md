@@ -12,6 +12,8 @@ Explorer, Plan reviewer, Implementer/fixer, Code reviewer, and Final verifier.
 Do not invoke the engineering workflow until initialization is complete. Do not
 create `ARCHI.md`, `ARCHI-rules.md`, or a workflow-owned documentation tree.
 
+Google Antigravity (AGY) is excluded from all TRIP roles, including optional advice and custom adapters. Skip AGY preflight and dispatch until Google supports external TRIP orchestration and the workflow policy is updated.
+
 ## Pre-write gate
 
 Before changing the target:

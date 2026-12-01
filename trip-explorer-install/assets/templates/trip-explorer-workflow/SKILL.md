@@ -5,6 +5,8 @@ description: Run an opt-in engineering workflow with deterministic conditional E
 
 # TRIP Explorer Workflow
 
+Google Antigravity (AGY) is excluded from all TRIP roles, including optional advice and custom adapters. Skip AGY preflight and dispatch until Google supports external TRIP orchestration and the workflow policy is updated.
+
 For an explicitly requested guidance audit, follow [the read-only audit entry](references/guidance-quality.md#guidance-drift-audit)
 and return its report; do not enter the engineering or role-preflight flow below.
 

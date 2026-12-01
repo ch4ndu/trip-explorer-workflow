@@ -18,6 +18,7 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from role_config import is_antigravity
 from validate_installed import check_item, inspect_installation
 
 
@@ -42,6 +43,8 @@ def resolve_executable(executable: str, project: Path) -> str:
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         resolved = candidate.resolve(strict=True)
+        if is_antigravity(candidate.name) or is_antigravity(resolved.name):
+            raise ValueError("Google Antigravity (AGY) is excluded from TRIP")
         if "/cmux-cli-shims/" in candidate.as_posix():
             continue
         if resolved.name == "cmux-codex-wrapper" or "/cmux.app/" in resolved.as_posix().lower():
@@ -142,6 +145,9 @@ def diagnose(project: Path) -> dict[str, Any]:
             kind = adapter.get("kind")
             runtime: dict[str, Any] = {"adapter": adapter_id, "kind": kind if kind in ("native-agent", "builtin-cli", "custom-cli") else "invalid", "adapter_sha256": adapter_fingerprint(adapter)}
             report["runtimes"].append(runtime)
+            if is_antigravity(adapter.get("provider")):
+                runtime["status"] = "invalid"
+                continue
             relevant = [
                 receipt for receipt in receipts if isinstance(receipt, dict)
                 and receipt.get("adapter") == adapter_id and receipt.get("result") == "pass"

@@ -1,3 +1,7 @@
+# 0.15.1
+
+- Exclude Google Antigravity from TRIP role selection, preflight, and dispatch, including custom CLI adapters.
+
 # 0.15.0
 
 - Approve a reviewed plan and authorize its scoped implementation in one

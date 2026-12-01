@@ -5,6 +5,8 @@ description: Stage, review, and apply a TRIP Explorer package upgrade without ov
 
 # Upgrade TRIP Explorer
 
+Google Antigravity (AGY) is excluded from all TRIP roles, including optional advice and custom adapters. Skip AGY preflight and dispatch until Google supports external TRIP orchestration and the workflow policy is updated.
+
 Upgrade a copied and initialized project-local workflow from a user-supplied
 staging directory. Never download an upgrade implicitly. Prepare review
 artifacts in unused staging paths; leave the active installation unchanged

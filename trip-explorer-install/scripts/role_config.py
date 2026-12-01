@@ -29,6 +29,13 @@ ALLOWED_ARGUMENT_PLACEHOLDERS = {
 SECRET_KEY_PARTS = ("api_key", "password", "secret", "token")
 
 
+def is_antigravity(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    name = value.strip().lower().replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe")
+    return name in {"agy", "antigravity", "antigravity-acp", "google-antigravity", "google antigravity"}
+
+
 def _contains_secret(value: Any, path: str = "") -> list[str]:
     problems: list[str] = []
     if isinstance(value, dict):
@@ -99,6 +106,8 @@ def validate_role_configuration(
         provider = value.get("provider")
         if not isinstance(provider, str) or not provider:
             problems.append(f"adapter provider is required: {adapter_id}")
+        if any(is_antigravity(value.get(field)) for field in ("provider", "builtin", "executable")):
+            problems.append(f"Google Antigravity (AGY) is excluded from TRIP: {adapter_id}")
         capabilities = _capabilities(value)
         for capability in ("fresh_session", "read_only", "resume", "workspace_write"):
             if not isinstance(capabilities.get(capability), bool):

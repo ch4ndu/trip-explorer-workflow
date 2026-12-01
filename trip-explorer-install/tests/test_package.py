@@ -113,6 +113,37 @@ class PackageTest(unittest.TestCase):
             self.assertFalse((project / ".agents/trip-explorer").exists())
             self.assertEqual((project / "AGENTS.md").read_bytes(), before)
 
+    def test_antigravity_adapter_cannot_be_installed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = self.project(root)
+            files = self.role_files(root)
+            adapters = json.loads(files[1].read_text())
+            for field, value in (("provider", "Antigravity"), ("executable", "/local/bin/agy")):
+                with self.subTest(field=field):
+                    adapters["adapters"]["advisor"] = {
+                        **adapters["adapters"]["codex-cli"], "kind": "custom-cli",
+                        "invocation": {"arguments": ["{prompt_file}"]}, field: value,
+                    }
+                    files[1].write_text(json.dumps(adapters))
+                    result = self.install(project, files)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("AGY) is excluded", result.stderr)
+                    self.assertFalse((project / ".agents").exists())
+
+    def test_antigravity_executable_alias_is_rejected_before_dispatch_or_version_probe(self) -> None:
+        import workflow_doctor
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            agy = root / "agy"
+            agy.touch(mode=0o700)
+            alias = root / "adapter"
+            alias.symlink_to(agy)
+            with self.assertRaisesRegex(RuntimeError, "AGY.*excluded"):
+                cmux_role_runner.resolve_executable(str(alias))
+            with self.assertRaisesRegex(ValueError, "AGY.*excluded"):
+                workflow_doctor.resolve_executable(str(alias), root)
+
     def test_fresh_install_preserves_agents_and_validates_provider_neutral_state(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -24,7 +24,7 @@ from typing import Callable, Iterator
 sys.dont_write_bytecode = True
 from claude_console import run_claude
 from cmux_observer import WORKSPACE_ID_PATTERN
-from role_config import ROLE_REQUIREMENTS, validate_role_configuration
+from role_config import is_antigravity, ROLE_REQUIREMENTS, validate_role_configuration
 from run_report import RUNNER_STAGING, RuntimeStatus, atomic_json, status_path, unknown_usage
 
 
@@ -42,6 +42,8 @@ def resolve_executable(name: str) -> str:
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         resolved = candidate.resolve()
+        if is_antigravity(resolved.name):
+            raise RuntimeError("Google Antigravity (AGY) is excluded from TRIP")
         if "/cmux-cli-shims/" in candidate.as_posix():
             continue
         if resolved.name == "cmux-codex-wrapper" or "/cmux.app/" in resolved.as_posix().lower():
