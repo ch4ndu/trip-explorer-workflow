@@ -1,3 +1,9 @@
+# Unreleased
+
+- Keep the manager active until required roles finish. Use native waits or
+  block on the process or its exact receipt. Recover interrupted work from
+  that invocation without queuing messages into the manager conversation.
+
 # 0.15.1
 
 - Exclude Google Antigravity from TRIP role selection, preflight, and dispatch, including custom CLI adapters.

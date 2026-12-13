@@ -67,8 +67,10 @@ commands, platform gates, and final report language.
 - Reuse an idle role pane only through the observer's launch action. Never send
   prompt or control prose directly to a pane because its shell will execute the
   text after the prior agent process exits.
-- Report meaningful state changes. Use completion notifications while waiting.
-  Require causal controls for focused behavior tests.
+- Report meaningful state changes. Keep the manager turn active and use
+  native agent waits or block on the process or exact receipt. Do not queue
+  completion messages into the conversation.
+- Require causal controls for focused behavior tests.
 - Do not infer commit, push, merge, tag, version, publish, release, device, or
   destructive authorization from implementation authorization.
 - Follow the project's documentation conventions, including required public API

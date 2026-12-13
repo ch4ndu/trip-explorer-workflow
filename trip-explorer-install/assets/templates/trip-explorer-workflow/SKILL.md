@@ -113,8 +113,10 @@ code recheck within that five. Never relaunch an ambiguous attempt.
 Use one ignored [task report](references/reports.md#durable-context-timing-and-acceptance)
 for current scope, status, acceptance, approval, evidence and timing. Use
 [role consoles and recovery](references/cmux-recovery.md#role-consoles-and-recovery)
-for dispatch, waits, notification and partial-write recovery. For optional
-helpers see [evidence checks](references/evidence-format.md) and
+for dispatch and partial-write recovery. Keep the manager turn active and use
+[blocking waits](references/maintenance.md#completion-driven-waits). Do not queue
+completion messages into the conversation. For optional helpers see
+[evidence checks](references/evidence-format.md) and
 [maintenance](references/maintenance.md).
 
 ## Deterministic Explorer activation

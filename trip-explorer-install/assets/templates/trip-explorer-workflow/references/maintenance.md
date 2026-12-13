@@ -65,33 +65,21 @@ drift. This creates evidence only, not approval or automatic activation.
 
 ## Completion-driven waits
 
-Prefer native completion notifications or a supported blocking wait. Do not
-repeatedly wake the manager to sleep, reread unchanged logs, or check whether a
-role finished. Continue useful independent authorized work while waiting.
+Keep the manager turn active while required work runs. Continue independent
+authorized work, then use native agent waits or block on the CLI process,
+build or exact invocation receipt. For parallel roles, wait for all required
+results. Do not start detached watchers or queue completion messages into
+the conversation. Avoid repeated status checks and rereading unchanged logs.
 
-For an external CLI with no native notification, use the host's documented
-completion-receipt watcher if available. Read its instructions before use;
-the workflow does not install a watcher or assume every host supports one.
-On a host providing `~/.codex/COMPLETION_WAKEUPS.md`, read that document for the
-local helper's invocation and receipt contract. Preserve its approval boundary.
-
-- Bind one watcher to the real parent manager's identity and one unique
-  invocation/generation receipt in the project's ignored `.local/` directory.
-  Never guess a thread, select the newest session, or notify the worker itself.
-- Close result output before publishing the atomic terminal receipt, including
-  failure outcomes. A missing receipt is unknown, not successful completion.
-- Inspect watcher state once to confirm it is armed or delivery was accepted.
-  A cmux notice only notifies the terminal UI; it is not a manager wake-up.
-- When independent work is exhausted, report what is running, its result path,
-  and the verified notification mechanism, then yield. With no usable callback,
-  use a supported blocking wait; otherwise explain that manual continuation is
-  required. Never promise automatic resumption without an armed mechanism.
-- On notification, verify the exact receipt/result once and record the
-  invocation as handled in the existing ledger. Duplicate notifications do not
-  repeat provider work. Completion never grants approval or authorizes retry.
-- Failed, ambiguous, or timed-out delivery requires inspection. Never
-  automatically resend, relaunch, resume, or treat silence as a hung worker.
-  A watcher deadline is a reason to inspect, not permission to kill a process.
+- Use distinct result and receipt paths per external invocation under the
+  project's ignored `.local/` directory. Close the result
+  before publishing the atomic terminal receipt, including failures.
+- Verify the invocation, exit status and result once. Record the outcome
+  in the existing task report before moving on. Skip already handled work.
+- If a wait times out or evidence is missing, check the original process and
+  saved artifacts. Report unresolved status without promising automatic
+  resumption. Completion grants no approval. Silence or a timeout alone
+  never justifies terminating or repeating work.
 
 ## Saved activity and usage
 

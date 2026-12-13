@@ -111,29 +111,22 @@ ambiguous. Legacy receipts keep their established status but lack these
 delivery observations. Consult [review budgets](review-budgets.md) for the
 separate assessment and replacement decisions.
 
-Prefer completion notifications or supported blocking waits. Reuse a role pane
-only after the prior process exits and only through `cmux_observer.py launch
+Reuse a role pane only after the prior process exits and only through `cmux_observer.py launch
 --surface`. Never send prompt, correction, stop or follow-up prose directly to
 the pane. The shell could execute it after the process exits. Keep writers
 and inspectors separate. Resolve an already-held serial lease before starting
 nested work. cmux never owns workflow state.
 
-Reconcile a terminal receipt, result provenance and their invocation identity
-once, even if a notice arrives late or twice. An unavailable or failed notification
-permits inspection of the original receipt. Before replacing a stopped writer,
-verify termination, attribute its partial diff and remaining work, protect
-existing changes and give the next generation only the unfinished scope.
-Uncertain process state or ownership pauses affected work; a missing result or
-watcher event supplies no license to duplicate it.
+Follow the [blocking wait procedure](maintenance.md#completion-driven-waits).
+Check the terminal receipt, invocation identity and result provenance once.
+Before replacing a stopped writer, verify termination, attribute its partial
+diff and remaining work, protect existing changes and give the next generation
+only the unfinished scope. Uncertain process state or ownership pauses affected
+work. A missing result never justifies duplicating it.
 
-Report role starts, material progress, phase changes, failures, and recovery
-with elapsed time and last useful evidence. Follow host communication rules
-during active work; do not wake merely to repeat unchanged status or inspect
-logs. Continue independent authorized work, then yield to a verified completion
-notification or supported blocking wait. Use the host's documented receipt
-watcher when available; follow [completion-driven waits](maintenance.md#completion-driven-waits).
-Report unavailable or ambiguous delivery explicitly, without promising a wake-up
-or automatically retrying. Waiting for the user is never a stall; elapsed time
+Report role starts, material progress, phase changes, failures and recovery
+with elapsed time and last useful evidence. Continue independent authorized work
+while waiting. Waiting for the user is never a stall. Elapsed time
 alone never proves one. Inspect public activity, process state, and receipts
 when a failure, deadline, or other evidence warrants investigation. Recover
 only under the exact identity/accounting rules. After two materially identical

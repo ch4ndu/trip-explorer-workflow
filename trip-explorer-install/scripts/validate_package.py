@@ -102,7 +102,14 @@ def main() -> int:
         templates = root / "assets/templates"
         workflow = templates / "trip-explorer-workflow"
         for document in sorted(templates.rglob("*.md")):
-            for target in re.findall(r"\]\(([^)\s]+)\)", document.read_text()):
+            content = document.read_text()
+            # Match retired helper names and instructions even across wrapped lines.
+            prose = " ".join(content.lower().split())
+            if re.search(r"completion_wakeups\.md|codex-completion-wakeup|\bcodex queue\b|"
+                         r"\b(?:completion[- ]receipt|receipt|completion) watcher\b|"
+                         r"\b(?:arm|start|launch|bind|require|use) (?:a |one |the )?(?:detached )?watcher\b", prose):
+                problems.append(f"obsolete completion watcher in {document.relative_to(root)}")
+            for target in re.findall(r"\]\(([^)\s]+)\)", content):
                 relative = target.partition("#")[0]
                 if not relative or relative.startswith("/") or "://" in relative:
                     continue

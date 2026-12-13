@@ -103,6 +103,19 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(json.loads(result.stdout)["valid"])
 
+    def test_package_validator_rejects_completion_watchers(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shutil.copyfile(ROOT / "VERSION", root / "VERSION")
+            package = root / ROOT.name
+            shutil.copytree(ROOT, package, ignore=shutil.ignore_patterns("__pycache__"))
+            guidance = package / "assets/templates/trip-explorer-workflow/references/maintenance.md"
+            with guidance.open("a") as stream:
+                stream.write("\nUse the host's completion-receipt\nwatcher when available.\n")
+            result = command(str(SCRIPTS / "validate_package.py"), "--root", str(package))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("obsolete completion watcher", result.stdout)
+
     def test_fresh_install_requires_completed_preflight_and_writes_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = self.project(Path(temporary))
@@ -534,7 +547,7 @@ class PackageTest(unittest.TestCase):
                 self.assertFalse(result.exists())
                 self.assertFalse((root / "args.json").exists())
                 recorded = json.loads(receipt.read_text())
-                # The watcher checks this identity before looking at the exit code or result existence.
+                # The manager checks this identity before looking at the exit code or result existence.
                 self.assertEqual(recorded["result_file"], str(result.resolve()))
                 self.assertEqual(recorded["exit_code"], 1)
                 self.assertIsNone(recorded["result_artifact"])

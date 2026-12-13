@@ -940,11 +940,10 @@ providers, execute tests, or edit guidance. Runtime-dependent claims remain
 unverified unless suitable evidence already exists. See the
 [guidance audit contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/guidance-quality.md#guidance-drift-audit).
 
-Long-running roles use completion notifications or supported blocking waits.
-When a host offers a documented receipt watcher, the manager binds it to the
-exact manager thread and invocation, verifies it is armed, and continues useful
-work or yields. cmux notices alone do not wake the manager. Failed or ambiguous
-delivery never triggers an automatic retry. See the
+The manager stays active while roles run. It continues independent work,
+then uses native agent waits or blocks on the process or its exact receipt.
+It checks each result once without sending completion messages into the
+conversation. Missing evidence never triggers an automatic retry. See the
 [completion-driven waiting contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/maintenance.md#completion-driven-waits).
 
 These installed commands require Python 3.9 or later. They also work directly

@@ -7,7 +7,7 @@ lane. Normalize scope and path aliases to the same owned outcome before looking
 up prior attempts. Resume, generations, spelling changes, candidate revisions
 and expressly authorized profile changes carry the same lineage and counters.
 Use distinct invocation IDs and artifact paths. Reconcile a receipt and its
-result at most once under that identity, regardless of how many notices arrive.
+result at most once under that identity, including after a resume.
 
 Record delivery, substantive assessment and gate closure separately:
 
