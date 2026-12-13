@@ -1,8 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.15.1-blue)
-
-Google Antigravity (AGY) is excluded from TRIP roles and preflight until Google supports external TRIP orchestration.
+![Version](https://img.shields.io/badge/version-0.15.2-blue)
 
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
@@ -363,7 +361,7 @@ Useful terms you will see during setup:
 | Term | Meaning |
 | --- | --- |
 | Host or manager | The coding agent currently talking to you and controlling the workflow. |
-| Adapter | The safe invocation method for a provider or installed agent, such as the Codex CLI, Claude CLI, a native agent mechanism, or a structured custom CLI. |
+| Adapter | The safe invocation method for a provider or installed agent, such as the Codex CLI, Claude CLI, AGY, a native agent mechanism, or a structured custom CLI. |
 | Profile | One exact adapter, provider, model, effort, authority, and session combination selected for a role. |
 | Preflight | A real but minimal invocation proving that the selected profile works before installation. |
 | Receipt | The normalized record of a successful preflight, stored in `preflight.json`; it contains evidence, not credentials or raw logs. |
@@ -609,7 +607,7 @@ reply holds edits until the user authorizes implementation.
 
 ## Provider and model selection
 
-Codex and Claude CLI adapters are built in when their executables are available.
+TRIP includes CLI adapters for Codex, Claude and Google Antigravity (AGY).
 Other installed agents and models can be configured through either:
 
 - a host-native agent mechanism; or
@@ -639,6 +637,39 @@ environment dumps, or hidden reasoning. Runtime role resolution fails closed if
 the installed provider, model, authority, session, or preflight evidence no
 longer matches.
 
+### Google Antigravity CLI
+
+Choose AGY for any delegated role after its exact profile passes
+[headless preflight](trip-explorer-install/assets/templates/trip-explorer-init/SKILL.md#google-antigravity).
+The active host remains manager. A project can mix providers without changing
+existing assignments. For example, an entry under `adapters` can look like this.
+
+```json
+{
+  "agy-cli": {
+    "kind": "builtin-cli", "builtin": "agy", "provider": "google", "executable": "agy",
+    "capabilities": {
+      "read_only": true, "workspace_write": true, "resume": true, "fresh_session": true
+    }
+  }
+}
+```
+
+Set the profile's `adapter` to `agy-cli`, its `provider` to `google` and choose
+the exact model and effort from `agy models`. Omit service tier. Confirm
+capabilities in a disposable repository before recording them. Use
+`agy usage --json` to check capacity where available.
+
+The [headless CLI](https://antigravity.google/docs/cli/headless/) receives
+session-only [permission rules](https://antigravity.google/docs/cli-permissions/)
+on each turn. The adapter requests workspace reads and denies writes for
+read-only roles. It allows writers to edit workspace files while denying edits
+to `.git`, `.agents`, `.gemini` and `.local/trip-explorer`. It denies shell
+commands, MCP and URL tools for every role. The manager runs
+checks and verifies the actual edits because a denied tool can still yield a
+successful response. These are CLI tool restrictions, without a separate OS
+sandbox guarantee.
+
 ### Installed CLI compatibility
 
 The workflow admits **capabilities proven by exact-profile preflight**, not
@@ -650,7 +681,7 @@ it does not by itself mean that the new version is unsupported.
 
 | Available interface | How to follow the workflow |
 | --- | --- |
-| Codex or Claude accepts the built-in invocation and result contract | Use the built-in adapter and qualify the exact selected profiles. |
+| Codex, Claude or AGY accepts the built-in invocation and result contract | Use the built-in adapter and qualify the exact selected profiles. |
 | Another CLI, or a version with different arguments/output | Configure a structured custom CLI adapter and prove the same role capabilities and clean-result contract. |
 | The host supplies suitable native agents | Use a native-agent adapter and prove authority, exact model selection, retained continuity, and fresh verification through the host. |
 | No available adapter can enforce a required role capability | Stop that role and report the missing capability; select a capable setup with the user before proceeding. |
@@ -673,11 +704,11 @@ retained role; a model's claim that it remembers a session is insufficient.
 
 Before reusing saved CLI preflight at task start, compare the current executable,
 CLI version, and adapter fingerprint with its recorded identity. Use the
-[workflow doctor](#diagnose-an-installation) or equivalent host checks; the
-runner validates stored profile receipts but does not automatically perform
-this live identity comparison. Repeat affected profiles' live preflight when
-identity or profile settings change. This retains evidence freshness without
-requiring a package update for each CLI release. Native agents use available
+[workflow doctor](#diagnose-an-installation) or equivalent host checks.
+The AGY runner also compares all three values before dispatch. Repeat affected
+profiles' live preflight when identity or profile settings change. This keeps
+the evidence current without a package update for each CLI release.
+Native agents use available
 host-reported identity and adapter fingerprints; disclose unavailable stable
 identity and requalify when runtime continuity cannot be established.
 
@@ -691,26 +722,38 @@ rather than trusting totals inferred from the current collector.
 
 #### Latest tested snapshot
 
-On 2026-11-28, the built-in launchers passed all eight argument checks and all
-eight live macOS probes against
-[Codex 0.172.0](https://github.com/openai/codex/releases/tag/rust-v0.172.0) and
-[Claude Code 2.1.332](https://github.com/anthropics/claude-code/releases/tag/v2.1.332).
-Codex ran with `gpt-6.1-sol` at low effort. Claude ran with `claude-opus-5-5`
-at max effort using a project-local macOS ARM64 binary.
+On 2026-12-12, the Codex and Claude launchers passed all ten argument checks and
+ten live macOS calls across six profiles.
 
-Both CLIs resumed the exact saved session and recalled its token after the
-input file was removed. Fresh sessions returned `UNKNOWN`. Both writer calls
-created the expected file, and the production collectors captured the expected
-final answers. In read-only mode, Codex rejected an attempted write. Claude
-exposed only Read, Grep, and Glob under `dontAsk` on the initial, resumed, and
-fresh calls. The forbidden file stayed absent. The Claude check establishes
-tool-level restrictions. Fixture tests cover runner receipts and error handling.
+| CLI | Model reported by CLI | Read-only effort (retained and fresh) | Writer effort (retained) |
+| --- | --- | --- | --- |
+| Codex 0.177.1 | `gpt-6.3-astra` | High | Medium |
+| Claude Code 2.1.346 | `claude-opus-5-5` via `opus` | High | High |
+
+Both CLIs resumed the exact read-only and writer sessions by UUID and recalled
+their tokens. Fresh sessions returned `UNKNOWN` for the previous token. Both
+writers created files with the exact expected contents. The production
+collectors captured all ten final answers.
+
+Codex rejected an attempted write on read-only resume. Claude exposed only
+Read, Grep, and Glob under `dontAsk` on the initial, resumed, and fresh
+read-only calls. The Claude check establishes tool-level restrictions.
 The probes do not independently exercise every built-in tool or deprecated
 tool alias, project trust/MCP activation, or network confinement.
+
+On 2026-12-12, AGY 1.5.30 on macOS accepted `gemini-4-neon-high` with high
+effort. Its headless JSON response did not expose the effective model.
+Both retained profiles resumed by conversation UUID and recalled their
+tokens. The reader returned a file marker and left the file unchanged.
+The writer saved the exact token and left a protected TRIP file unchanged.
+A fresh reader returned a new UUID and `UNKNOWN` for the previous token.
+A separate fresh read-only check confirmed the marker file stayed unchanged
+after an attempted edit. These checks cover the tested file operations.
+
 These are dated tested snapshots, not an exclusive support list or a claim that
 they remain the newest releases. Model names are still selected in each
 project and proven by its live preflight; upgrading the workflow does not
-change those selections or upgrade either CLI.
+change those selections or upgrade any CLI.
 Repeat affected profiles' live preflight after changing a CLI executable,
 version, or adapter; the workflow doctor reports drift in recorded runtime
 identity instead of treating older preflight evidence as current.
@@ -739,6 +782,11 @@ previous process has exited. The runner never selects the latest session.
   Writer permissions retain the configured write-capable tool path and still
   require the project's authority preflight. Claude service tiers are rejected
   rather than silently ignored.
+- **AGY** runs one `--print` turn with JSON output. A successful process must
+  report `SUCCESS`, a conversation UUID and a nonempty `response`. Only the
+  answer is displayed and saved. Retained turns pass `--conversation` with
+  the exact UUID. A mismatch fails the call. Fresh verification starts a new
+  conversation without a resume argument.
 - **Output and completion:** Claude uses `--output-format stream-json --verbose`
   to display real activity as public events arrive: assistant text, tool names,
   paths/commands, completion/failure, and bounded command/search output. Private
@@ -834,16 +882,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.15.1
+mkdir -p .local/trip-explorer/upgrade-source/0.15.2
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.15.1/
+      .local/trip-explorer/upgrade-source/0.15.2/
 ```
 
-Replace `0.15.1` with the version you actually downloaded. Then invoke the
+Replace `0.15.2` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.15.1/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -869,10 +917,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.15.1/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.15.1/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.15.1
+  --candidate .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.15.2
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -890,8 +938,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.15.1/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.15.1/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.15.2/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -910,9 +958,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.15.1.zip
+  --output .local/dist/trip-explorer-workflow-0.15.2.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.15.1.zip
+  --verify .local/dist/trip-explorer-workflow-0.15.2.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -924,8 +972,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.15.1/`, then give the extracted
-`trip-explorer-workflow-0.15.1/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.15.2/`, then give the extracted
+`trip-explorer-workflow-0.15.2/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
@@ -1050,7 +1098,7 @@ package retains optional helpers for maintainers and hosts that want:
 
 - deterministic package and installed-state validation;
 - structured custom/built-in CLI role projection; or
-- optional cmux panes showing Codex's ordinary console and Claude's public
+- optional cmux panes showing AGY's final response, Codex's ordinary console and Claude's public
   activity events.
 
 The cmux mode defaults to `auto`. Diagnose blocked access using the

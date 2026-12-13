@@ -93,7 +93,7 @@ status/history and usage; add `--format json` for structured output. Reports
 contain metadata such as duration, first activity, tool counts, and supported
 provider usage. They do not archive raw events, prompts, tool arguments, tool
 outputs, or private reasoning. Existing results remain separate artifacts.
-Codex and custom adapters report unsupported usage as unknown.
+AGY, Codex and custom adapters report unsupported usage as unknown.
 
 cmux launches send one completion notice to the exact launch workspace after
 saving the receipt. Direct runner calls may opt in with `--notify-workspace`.

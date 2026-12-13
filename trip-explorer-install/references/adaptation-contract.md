@@ -57,7 +57,7 @@ commands, platform gates, and final report language.
 - Keep cmux optional and observational. Missing or failed cmux must never block
   the workflow, and cmux must never hold authoritative state. When active, use
   one unfocused plain terminal pane per CLI-backed workflow role to show
-  Codex console output or Claude public activity events. Never replace these
+  Codex console output, Claude public activity or the validated AGY response. Never replace these
   with generated summaries, inject Git status/diff
   commands or add pane-locking machinery. Report presentation follows the report
   contract; other Markdown, diff, browser, or simulator previews remain excluded.
@@ -136,12 +136,12 @@ stable identity rather than inventing it or a version command. The manager
 compares available host evidence and assesses native continuity. An absent
 stable identifier alone is not drift or failed capability evidence, but must
 not be presented as verified continuity.
-The role runner validates stored profile receipts but does not automatically
-check the installed CLI version. Missing required CLI identity, runtime drift,
+The role runner validates stored profile receipts. For AGY it also checks
+the canonical executable, version and adapter fingerprint before dispatch. Missing required CLI identity, runtime drift,
 or unestablished native continuity requires affected profiles' live preflight
 before reuse; drift invalidates prior proof, not the CLI version's eligibility.
 Preserve project-selected models, efforts, authority, and session
-contracts. Updating this workflow does not install or upgrade either CLI.
+contracts. Updating this workflow does not install or upgrade any CLI.
 Resume built-in retained calls with `--resume-session <UUID>` from the same logical
 role/profile/lane's completion receipt; pass it through observer `launch` too.
 Custom retained calls require the independently verified handoff procedure
@@ -150,6 +150,11 @@ Fresh verifiers reject resume. Each invocation needs unused result/completion
 paths. Claude retained calls persist; its read-only roles use restricted mode,
 safe mode, strict MCP configuration, and only Read/Grep/Glob tools with no
 permission prompts. Codex reapplies sandbox and approval policy on resume.
+Google Antigravity uses the built-in `agy` adapter and per-call permission
+settings. Preserve the reader write denial, writer workspace limits and
+command, MCP and URL denials on resume. Accept only a successful JSON
+response with a conversation UUID matching any requested resume. Keep raw
+JSON out of the result and validate requested edits independently.
 Receipts distinguish provider exit from runner/result/session failures and
 record the native ID source; Codex uses its ordinary console header and Claude
 validates the session ID in stream events against its explicit CLI UUID. These

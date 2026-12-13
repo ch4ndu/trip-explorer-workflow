@@ -12,8 +12,6 @@ Explorer, Plan reviewer, Implementer/fixer, Code reviewer, and Final verifier.
 Do not invoke the engineering workflow until initialization is complete. Do not
 create `ARCHI.md`, `ARCHI-rules.md`, or a workflow-owned documentation tree.
 
-Google Antigravity (AGY) is excluded from all TRIP roles, including optional advice and custom adapters. Skip AGY preflight and dispatch until Google supports external TRIP orchestration and the workflow policy is updated.
-
 ## Pre-write gate
 
 Before changing the target:
@@ -81,7 +79,7 @@ selected paths during upgrades and snapshot directory contents recursively.
 
 Discover available native-agent mechanisms and installed CLIs without assuming
 that an executable is authenticated or can invoke a requested model. Offer
-built-in Codex and Claude adapters when available and a structured custom CLI
+built-in Codex, Claude and Google Antigravity (AGY) adapters when available and a structured custom CLI
 adapter. For each delegated role, pause and ask for adapter, provider, exact
 model, effort when supported, optional service tier, authority, and session
 behavior. Put a source-backed recommendation first, but never select it
@@ -125,6 +123,30 @@ handoff before resume; an argument placeholder or model self-report is not
 session evidence. Prove that procedure in preflight. Without it, the custom
 adapter cannot qualify for a retained role.
 
+### Google Antigravity
+
+For direct AGY calls use a `builtin-cli` adapter with `builtin: agy`,
+`provider: google` and `executable: agy`. Use the same provider on the profile.
+Choose an exact model from `agy models` and its supported effort. Omit service
+tier. Check sign-in and capacity with `agy usage --json` where available.
+A quota window, folder trust or another host's interactive qualification
+cannot establish headless role capability.
+
+Use the staged `scripts/agy_cli.py` command and result contract for the probes
+below. Apply the same session-only settings on every call. Deny commands,
+unsandboxed operations, MCP and URL tools. Deny all writes for readers.
+For writers allow workspace file tools and protect Git, workflow state and
+AGY configuration. Test a permitted read, an attempted denied write, and
+writer scope using disposable files. Check the resulting bytes independently.
+A denied tool can still produce a successful turn. Reject an ineffective
+policy, unexpected model fallback or missing authority evidence.
+
+Use `--print` with JSON output and disabled slash expansion. Require one
+successful result, a nonempty response and a conversation UUID. Resume
+only with `--conversation <UUID>` and require the same ID and token recall.
+Verify a new final-verifier ID and no recall. Never select the latest
+conversation. Record the canonical runtime identity described below.
+
 ## Invocation preflight
 
 Before installation writes, show the unique profile probes and warn that live
@@ -161,7 +183,7 @@ For each unique profile:
 
 Normalize successful evidence in `preflight.json`: result, nonce match,
 profile ids, adapter, provider, model, model evidence, effort, service tier when
-selected, authority, and session. Built-in Claude profiles cannot select a
+selected, authority, and session. Built-in Claude and AGY profiles cannot select a
 service tier. Do not store raw logs, hidden reasoning, environment dumps, or secrets.
 For CLI profiles, also record `cli_executable` as the absolute **realpath** of
 the chosen executable after excluding cmux shims/wrappers and resolving every
@@ -194,13 +216,14 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
+from role_config import BUILTIN_CLIS
 from workflow_doctor import adapter_fingerprint, cli_version, resolve_executable
 
 adapter = json.loads(Path(sys.argv[2]).read_text())["adapters"][sys.argv[3]]
-if adapter.get("kind") != "builtin-cli" or adapter.get("builtin") not in ("codex", "claude"):
+if adapter.get("kind") != "builtin-cli" or adapter.get("builtin") not in BUILTIN_CLIS:
     raise SystemExit("Use the custom adapter's documented safe identity check instead.")
 project = Path(sys.argv[4]).resolve(strict=True)
-executable = resolve_executable(adapter["executable"], project)
+executable = resolve_executable(adapter["executable"], project, builtin=adapter["builtin"])
 print(json.dumps({"cli_executable": executable,
                   "cli_version": cli_version(executable, project),
                   "adapter_sha256": adapter_fingerprint(adapter)}, sort_keys=True))

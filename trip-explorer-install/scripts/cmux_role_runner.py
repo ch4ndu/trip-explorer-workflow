@@ -22,7 +22,8 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 sys.dont_write_bytecode = True
-from claude_console import run_claude
+from agy_cli import agy_command, run_agy
+from claude_console import run_claude, terminal_text
 from cmux_observer import WORKSPACE_ID_PATTERN
 from role_config import is_antigravity, ROLE_REQUIREMENTS, validate_role_configuration
 from run_report import RUNNER_STAGING, RuntimeStatus, atomic_json, status_path, unknown_usage
@@ -35,15 +36,15 @@ Honor the assigned {authority} authority and {session} session contract.
 """
 
 
-def resolve_executable(name: str) -> str:
+def resolve_executable(name: str, *, builtin: str | None = None) -> str:
     candidate_name = Path(name)
     candidates = [candidate_name] if candidate_name.is_absolute() else [Path(item) / name for item in os.environ.get("PATH", "").split(os.pathsep) if item]
     for candidate in candidates:
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         resolved = candidate.resolve()
-        if is_antigravity(resolved.name):
-            raise RuntimeError("Google Antigravity (AGY) is excluded from TRIP")
+        if builtin != "agy" and (is_antigravity(candidate.name) or is_antigravity(resolved.name)):
+            raise RuntimeError("AGY executable requires the AGY built-in adapter")
         if "/cmux-cli-shims/" in candidate.as_posix():
             continue
         if resolved.name == "cmux-codex-wrapper" or "/cmux.app/" in resolved.as_posix().lower():
@@ -121,6 +122,16 @@ def load_role(project: Path, role: str) -> tuple[dict[str, object], dict[str, ob
     profile["id"] = profile_id
     adapter_id = profile["adapter"]
     adapter = dict(adapters["adapters"][adapter_id])
+    if adapter["kind"] == "builtin-cli" and adapter["builtin"] == "agy":
+        from workflow_doctor import adapter_fingerprint, cli_version
+
+        real = Path(resolve_executable(adapter["executable"], builtin="agy")).resolve(strict=True)
+        identity = {"cli_executable": str(real), "cli_version": cli_version(str(real), project),
+                    "adapter_sha256": adapter_fingerprint(adapter)}
+        for receipt in preflight["receipts"]:
+            if profile_id in receipt["profile_ids"] and any(receipt.get(k) != v for k, v in identity.items()):
+                raise RuntimeError("AGY runtime or adapter changed. Repeat this profile's live preflight.")
+        adapter["executable"] = str(real)
     adapter["id"] = adapter_id
     return profile, adapter
 
@@ -266,7 +277,7 @@ def main() -> int:
                 raise RuntimeError("fresh roles cannot resume a session")
             if adapter["kind"] == "native-agent":
                 raise RuntimeError("native-agent profiles must be invoked by the active host manager, not the CLI runner")
-            executable = resolve_executable(str(adapter["executable"]))
+            executable = resolve_executable(str(adapter["executable"]), builtin=builtin)
             runtime_path(prompt_file, runtime_root)
             if not prompt_file.is_file():
                 raise RuntimeError("prompt must be an existing regular file")
@@ -296,6 +307,8 @@ def main() -> int:
             provider_writes_result = builtin == "codex"
             if builtin == "codex":
                 command = codex_command(executable, project, prompt, provider_result_file, profile, resume)
+            elif builtin == "agy":
+                command = agy_command(executable, project, prompt, profile, resume)
             elif builtin == "claude":
                 requested_session_id = resume or str(uuid.uuid4())
                 command = claude_command(executable, prompt, profile, requested_session_id, bool(resume))
@@ -313,7 +326,12 @@ def main() -> int:
             with direct_prompt_file.open("x", encoding="utf-8") as stream:
                 stream.write(prompt)
             print(f"TRIP role: {args.role} | {profile['provider']} | {profile['model']} / {profile.get('effort', 'default')} | {profile['authority']}", flush=True)
-            print("Claude public activity events are displayed below." if builtin == "claude" else "The stream below is the selected provider's ordinary console output.", flush=True)
+            if builtin == "agy":
+                print("AGY will display the final response after validating the conversation.", flush=True)
+            elif builtin == "claude":
+                print("Claude public activity events are displayed below.", flush=True)
+            else:
+                print("The stream below is the selected provider's ordinary console output.", flush=True)
             environment = os.environ.copy()
             environment.pop("NO_COLOR", None)
             environment["CMUX_CODEX_HOOKS_DISABLED"] = "1"
@@ -325,7 +343,12 @@ def main() -> int:
             raise
 
         spawn = partial(observed_process, tracker)
-        if builtin == "claude":
+        if builtin == "agy":
+            output, native_session_id = run_agy(command, project, environment, resume, spawn=spawn)
+            session_id_source = "conversation_id"
+            tracker.activity("result")
+            print(terminal_text(output), flush=True)
+        elif builtin == "claude":
             _, console = run_claude(command, project, environment, requested_session_id, tracker.activity, spawn=spawn)
             usage = console.usage
             native_session_id = console.session_id
@@ -400,7 +423,7 @@ def main() -> int:
         "requested_session_id": requested_session_id, "service_tier": profile.get("service_tier"),
         "status": outcome,
         "session_id_source": session_id_source,
-        "console_mode": "claude-activity" if builtin == "claude" else "provider-text",
+        "console_mode": {"claude": "claude-activity", "agy": "agy-result"}.get(builtin, "provider-text"),
         "usage": usage,
     }, exclusive=True)
     with suppress(OSError):

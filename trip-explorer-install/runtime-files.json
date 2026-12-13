@@ -1,6 +1,7 @@
 [
   "cmux_observer.py",
   "cmux_role_runner.py",
+  "agy_cli.py",
   "claude_console.py",
   "role_config.py",
   "validate_installed.py",

@@ -126,36 +126,115 @@ class PackageTest(unittest.TestCase):
             self.assertFalse((project / ".agents/trip-explorer").exists())
             self.assertEqual((project / "AGENTS.md").read_bytes(), before)
 
-    def test_antigravity_adapter_cannot_be_installed(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            project = self.project(root)
-            files = self.role_files(root)
-            adapters = json.loads(files[1].read_text())
-            for field, value in (("provider", "Antigravity"), ("executable", "/local/bin/agy")):
-                with self.subTest(field=field):
-                    adapters["adapters"]["advisor"] = {
-                        **adapters["adapters"]["codex-cli"], "kind": "custom-cli",
-                        "invocation": {"arguments": ["{prompt_file}"]}, field: value,
-                    }
-                    files[1].write_text(json.dumps(adapters))
-                    result = self.install(project, files)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("AGY) is excluded", result.stderr)
-                    self.assertFalse((project / ".agents").exists())
-
-    def test_antigravity_executable_alias_is_rejected_before_dispatch_or_version_probe(self) -> None:
+    def test_agy_requires_its_own_adapter_even_for_an_executable_alias(self) -> None:
         import workflow_doctor
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            files = self.role_files(root)
+            config, adapters, receipts = [json.loads(path.read_text()) for path in files]
+            adapters["adapters"]["codex-cli"]["executable"] = "/local/bin/agy"
+            self.assertIn("AGY built-in", str(validate_role_configuration(config, adapters, receipts)))
             agy = root / "agy"
             agy.touch(mode=0o700)
             alias = root / "adapter"
             alias.symlink_to(agy)
-            with self.assertRaisesRegex(RuntimeError, "AGY.*excluded"):
+            with self.assertRaisesRegex(RuntimeError, "AGY built-in"):
                 cmux_role_runner.resolve_executable(str(alias))
-            with self.assertRaisesRegex(ValueError, "AGY.*excluded"):
+            with self.assertRaisesRegex(ValueError, "AGY built-in"):
                 workflow_doctor.resolve_executable(str(alias), root)
+            self.assertEqual(workflow_doctor.resolve_executable(str(alias), root, builtin="agy"), str(agy.resolve()))
+
+    def test_agy_install_doctor_and_role_dispatch(self) -> None:
+        from workflow_doctor import adapter_fingerprint
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            project = self.project(root)
+            files = self.role_files(root)
+            config, adapters, preflight = [json.loads(path.read_text()) for path in files]
+            exe = root / "agy"
+            session = "11111111-1111-4111-8111-111111111111"
+            exe.write_text(
+                "#!/usr/bin/env python3\nimport json, os, pathlib, sys\n"
+                "if sys.argv[1:] == ['--version']: print('1.5.30'); sys.exit(0)\n"
+                "pathlib.Path(os.environ['ARGS']).write_text(json.dumps(sys.argv[1:]))\n"
+                f"print(json.dumps(dict(conversation_id='{session}', status='SUCCESS', response='DONE', debug='private')))\n"
+            )
+            exe.chmod(0o755)
+            adapter = dict(adapters["adapters"]["codex-cli"], builtin="agy", provider="google", executable=str(exe))
+            adapters = {"adapters": {"agy-cli": adapter}}
+            for profile in config["profiles"].values():
+                profile.update(adapter="agy-cli", provider="google", model="gemini-4-neon-high", effort="high")
+            for receipt in preflight["receipts"]:
+                receipt.update(config["profiles"][receipt["profile_ids"][0]], cli_version="1.5.30",
+                               cli_executable=str(exe), adapter_sha256=adapter_fingerprint(adapter))
+            for path, doc in zip(files, (config, adapters, preflight)):
+                path.write_text(json.dumps(doc))
+            install = self.install(project, files)
+            self.assertEqual(install.returncode, 0, install.stderr)
+            state = project / ".agents/trip-explorer"
+            doctor = command(str(state / "bin/workflow_doctor.py"), "--project", str(project), "--json")
+            self.assertEqual(doctor.returncode, 0, doctor.stdout + doctor.stderr)
+            self.assertEqual(json.loads(doctor.stdout)["runtimes"][0]["status"], "verified")
+
+            def invoke(role, label, resume=None, ok=True):
+                work = project / ".local/trip-explorer" / label
+                work.mkdir(parents=True)
+                prompt, output, receipt = work / "prompt", work / "result", work / "done"
+                prompt.write_text("fixture")
+                captured = work / "args"
+                result = command(str(state / "bin/cmux_role_runner.py"), "--project", str(project), "--role", role,
+                                 "--prompt-file", str(prompt), "--result-file", str(output), "--completion-file", str(receipt),
+                                 *(["--resume-session", resume] if resume else []), env=dict(os.environ, ARGS=str(captured)))
+                record = json.loads(receipt.read_text())
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                if not ok:
+                    self.assertFalse(captured.exists() or output.exists())
+                    self.assertEqual(record["delivery_state"], "pre-dispatch-failed")
+                    return
+                self.assertNotIn("private", result.stdout + receipt.read_text())
+                self.assertEqual(record["native_session_id"], session)
+                self.assertEqual(record["result_sha256"], hashlib.sha256(b"DONE").hexdigest())
+                self.assertEqual(output.read_text(), "DONE")
+                args = json.loads(captured.read_text())
+                self.assertIn("--sandbox", args)
+                self.assertIn("--disable-slash-commands", args)
+                self.assertNotIn("--continue", args)
+                self.assertNotIn("--dangerously-skip-permissions", args)
+                self.assertEqual(args[args.index("--model") + 1], "gemini-4-neon-high")
+                self.assertEqual(args[args.index("--effort") + 1], "high")
+                self.assertEqual("--conversation" in args, bool(resume))
+                if resume:
+                    self.assertEqual(args[args.index("--conversation") + 1], resume)
+                policy = json.loads(args[args.index("--settings") + 1])["permissions"]
+                self.assertTrue({"command(*)", "mcp(*)", "unsandboxed(*)"}.issubset(policy["deny"]))
+                self.assertEqual("write_file(*)" in policy["deny"], role != "implementer")
+                if role == "implementer":
+                    self.assertIn(f"write_file({project})", policy["allow"])
+                    self.assertIn(f"write_file({state.parent})", policy["deny"])
+
+            for role in config["roles"]:
+                invoke(role, role)
+            invoke("code_reviewer", "resume", session)
+            invoke("final_verifier", "reject-resume", session, ok=False)
+            preflight["receipts"][0]["cli_version"] = "1.5.25"
+            (state / "preflight.json").write_text(json.dumps(preflight))
+            invoke("explorer", "stale", ok=False)
+            config["profiles"]["codex-explorer"]["service_tier"] = "priority"
+            self.assertIn("AGY does not support service_tier", str(validate_role_configuration(config, adapters, preflight)))
+            del preflight["receipts"][0]["cli_version"]
+            self.assertIn("AGY preflight requires cli_version", str(validate_role_configuration(config, adapters, preflight)))
+
+    def test_agy_fails_closed_on_untrustworthy_results(self) -> None:
+        from agy_cli import agy_result
+        valid = dict(conversation_id="11111111-1111-4111-8111-111111111111", status="SUCCESS", response="OK")
+        for changes in (dict(status="ERROR"), dict(error="quota"), dict(response=" "), dict(conversation_id=None),
+                        dict(conversation_id="bogus")):
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                agy_result(json.dumps(dict(valid, **changes)).encode(), None)
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            agy_result(json.dumps(valid).encode(), "22222222-2222-4222-8222-222222222222")
+        with self.assertRaises(RuntimeError):
+            agy_result(b"{}{}", None)
 
     def test_fresh_install_preserves_agents_and_validates_provider_neutral_state(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

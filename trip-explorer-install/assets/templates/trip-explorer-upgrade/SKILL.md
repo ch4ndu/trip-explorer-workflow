@@ -5,8 +5,6 @@ description: Stage, review, and apply a TRIP Explorer package upgrade without ov
 
 # Upgrade TRIP Explorer
 
-Google Antigravity (AGY) is excluded from all TRIP roles, including optional advice and custom adapters. Skip AGY preflight and dispatch until Google supports external TRIP orchestration and the workflow policy is updated.
-
 Upgrade a copied and initialized project-local workflow from a user-supplied
 staging directory. Never download an upgrade implicitly. Prepare review
 artifacts in unused staging paths; leave the active installation unchanged
@@ -134,6 +132,11 @@ runtime-relative layout inside a private per-invocation directory. Check wrapper
 that use an absolute directory, read unstaged siblings or publish receipts
 directly. A wrapper that writes its result must accept `{result_file}`. Exercise the configured
 arguments and result collection in the affected profile's preflight.
+
+Adding the Google Antigravity (AGY) adapter leaves existing assignments
+unchanged. For an approved switch, include `agy_cli.py` in the runtime and
+follow [AGY preflight](../trip-explorer-init/SKILL.md#google-antigravity).
+Never reuse another host's receipts or convert a custom wrapper implicitly.
 
 Re-run live preflight only for profiles affected by an adapter invocation change,
 an approved adapter/schema change, unverified required identity, executable/CLI-version or native-runtime

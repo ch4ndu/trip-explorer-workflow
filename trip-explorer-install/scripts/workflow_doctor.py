@@ -18,7 +18,7 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from role_config import is_antigravity
+from role_config import BUILTIN_CLIS, is_antigravity
 from validate_installed import check_item, inspect_installation
 
 
@@ -31,7 +31,7 @@ def adapter_fingerprint(adapter: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(adapter, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def resolve_executable(executable: str, project: Path) -> str:
+def resolve_executable(executable: str, project: Path, *, builtin: str | None = None) -> str:
     if not executable or "\x00" in executable:
         raise ValueError("invalid executable")
     # Keep selection aligned with cmux_role_runner.resolve_executable: its PATH
@@ -43,8 +43,8 @@ def resolve_executable(executable: str, project: Path) -> str:
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         resolved = candidate.resolve(strict=True)
-        if is_antigravity(candidate.name) or is_antigravity(resolved.name):
-            raise ValueError("Google Antigravity (AGY) is excluded from TRIP")
+        if builtin != "agy" and (is_antigravity(candidate.name) or is_antigravity(resolved.name)):
+            raise ValueError("AGY executable requires the AGY built-in adapter")
         if "/cmux-cli-shims/" in candidate.as_posix():
             continue
         if resolved.name == "cmux-codex-wrapper" or "/cmux.app/" in resolved.as_posix().lower():
@@ -145,9 +145,6 @@ def diagnose(project: Path) -> dict[str, Any]:
             kind = adapter.get("kind")
             runtime: dict[str, Any] = {"adapter": adapter_id, "kind": kind if kind in ("native-agent", "builtin-cli", "custom-cli") else "invalid", "adapter_sha256": adapter_fingerprint(adapter)}
             report["runtimes"].append(runtime)
-            if is_antigravity(adapter.get("provider")):
-                runtime["status"] = "invalid"
-                continue
             relevant = [
                 receipt for receipt in receipts if isinstance(receipt, dict)
                 and receipt.get("adapter") == adapter_id and receipt.get("result") == "pass"
@@ -167,7 +164,7 @@ def diagnose(project: Path) -> dict[str, Any]:
                 runtime["status"] = "unverified"
                 checks.append(check_item("runtime.custom", "warning", f"{adapter_id}: custom CLI runtime identity is unverified; no arbitrary version command was executed.", "Review the adapter and perform its documented safe identity check during affected profile preflight."))
                 continue
-            if adapter.get("kind") != "builtin-cli" or adapter.get("builtin") not in ("codex", "claude"):
+            if adapter.get("kind") != "builtin-cli" or adapter.get("builtin") not in BUILTIN_CLIS:
                 runtime["status"] = "invalid"
                 continue
             executable = adapter.get("executable")
@@ -175,7 +172,7 @@ def diagnose(project: Path) -> dict[str, Any]:
                 runtime["status"] = "unavailable"
                 continue
             try:
-                resolved = resolve_executable(executable, project.resolve(strict=True))
+                resolved = resolve_executable(executable, project.resolve(strict=True), builtin=adapter["builtin"])
                 runtime["cli_executable"] = resolved
                 runtime["cli_version"] = cli_version(resolved, project.resolve(strict=True))
             except (OSError, ValueError, RuntimeError):

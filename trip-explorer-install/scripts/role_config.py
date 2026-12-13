@@ -14,7 +14,7 @@ ROLE_REQUIREMENTS = {
     "final_verifier": ("read-only", "fresh"),
 }
 ADAPTER_KINDS = ("native-agent", "builtin-cli", "custom-cli")
-BUILTIN_CLIS = ("codex", "claude")
+BUILTIN_CLIS = ("codex", "claude", "agy")
 ALLOWED_ARGUMENT_PLACEHOLDERS = {
     "{authority}",
     "{completion_file}",
@@ -106,8 +106,11 @@ def validate_role_configuration(
         provider = value.get("provider")
         if not isinstance(provider, str) or not provider:
             problems.append(f"adapter provider is required: {adapter_id}")
-        if any(is_antigravity(value.get(field)) for field in ("provider", "builtin", "executable")):
-            problems.append(f"Google Antigravity (AGY) is excluded from TRIP: {adapter_id}")
+        if kind == "builtin-cli" and value.get("builtin") == "agy":
+            if provider != "google" and not is_antigravity(provider):
+                problems.append(f"AGY requires a Google Antigravity provider: {adapter_id}")
+        elif is_antigravity(value.get("executable")) or (kind == "builtin-cli" and is_antigravity(provider)):
+            problems.append(f"Use the AGY built-in adapter for direct Antigravity CLI calls: {adapter_id}")
         capabilities = _capabilities(value)
         for capability in ("fresh_session", "read_only", "resume", "workspace_write"):
             if not isinstance(capabilities.get(capability), bool):
@@ -176,6 +179,11 @@ def validate_role_configuration(
             continue
         if adapter.get("kind") == "builtin-cli" and adapter.get("builtin") == "claude" and profile.get("service_tier"):
             problems.append(f"Claude builtin CLI does not support service_tier for profile {profile_id}")
+        if adapter.get("kind") == "builtin-cli" and adapter.get("builtin") == "agy":
+            if profile.get("service_tier"):
+                problems.append(f"AGY does not support service_tier for profile {profile_id}")
+            if profile.get("effort") not in (None, "none", "low", "medium", "high", "xhigh", "max"):
+                problems.append(f"invalid AGY effort for profile {profile_id}")
         if profile.get("provider") != adapter.get("provider"):
             problems.append(
                 f"profile {profile_id} provider must match adapter {adapter_id}"
@@ -218,6 +226,11 @@ def validate_role_configuration(
                 problems.append(f"preflight effort mismatch for profile {profile_id}")
             if receipt.get("service_tier") != profile.get("service_tier"):
                 problems.append(f"preflight service_tier mismatch for profile {profile_id}")
+            adapter = adapter_map.get(str(profile.get("adapter")))
+            if isinstance(adapter, dict) and adapter.get("kind") == "builtin-cli" and adapter.get("builtin") == "agy":
+                for field in ("cli_executable", "cli_version", "adapter_sha256"):
+                    if not isinstance(receipt.get(field), str) or not receipt[field]:
+                        problems.append(f"AGY preflight requires {field} for profile {profile_id}")
             if not isinstance(receipt.get("model_evidence"), str) or not receipt.get("model_evidence"):
                 problems.append(f"preflight model evidence missing for profile {profile_id}")
             else:

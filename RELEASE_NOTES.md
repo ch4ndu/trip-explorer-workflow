@@ -1,12 +1,22 @@
-# Unreleased
+# 0.15.2
 
 - Keep the manager active until required roles finish. Use native waits or
   block on the process or its exact receipt. Recover interrupted work from
   that invocation without queuing messages into the manager conversation.
+- Add an opt-in Google Antigravity CLI adapter for delegated roles. It checks
+  runtime identity before dispatch, reapplies file permissions on resume and
+  validates the returned conversation ID. Existing assignments stay unchanged.
+  On 2026-12-12, AGY 1.5.30 on macOS accepted `gemini-4-neon-high` at high
+  effort. Live checks covered exact-session recall, fresh isolation, read-only
+  file access, a workspace edit and protection of a TRIP runtime file.
 
 # 0.15.1
 
 - Exclude Google Antigravity from TRIP role selection, preflight, and dispatch, including custom CLI adapters.
+- On 2026-12-12, Codex 0.177.1 and Claude Code 2.1.346 passed ten argument
+  checks and ten live macOS calls. The built-in launchers verified exact-session
+  recall, fresh-session isolation, read-only restrictions, workspace writes,
+  and final-answer capture with `gpt-6.3-astra` and `claude-opus-5-5`.
 
 # 0.15.0
 

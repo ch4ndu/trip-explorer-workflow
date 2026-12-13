@@ -5,8 +5,6 @@ description: Run an opt-in engineering workflow with deterministic conditional E
 
 # TRIP Explorer Workflow
 
-Google Antigravity (AGY) is excluded from all TRIP roles, including optional advice and custom adapters. Skip AGY preflight and dispatch until Google supports external TRIP orchestration and the workflow policy is updated.
-
 For an explicitly requested guidance audit, follow [the read-only audit entry](references/guidance-quality.md#guidance-drift-audit)
 and return its report; do not enter the engineering or role-preflight flow below.
 
@@ -24,7 +22,7 @@ If coverage is not `minimal`, `moderate`, or `extensive`, ask the user to select
 
 Resolve every delegated role through `roles.<role>.profile`, then its profile and adapter. The active host agent remains manager; never launch or substitute another manager.
 Require the configured adapter, provider, model, effort, authority, and session mode to match successful installed preflight evidence. Never store or expose credentials.
-At task start, recheck adapter availability and compare canonical CLI executable/version and adapter fingerprint with receipts using the optional doctor or equivalent checks (custom CLIs use their safe identity check); the runner does not check CLI version. For native profiles compare available host identity and fingerprint, disclosing absent stable identity as described in [preflight](../trip-explorer-init/SKILL.md#invocation-preflight).
+At task start, recheck adapter availability and compare canonical CLI executable/version and adapter fingerprint with receipts using the optional doctor or equivalent checks (custom CLIs use their safe identity check). The AGY runner also checks runtime identity before dispatch. For native profiles compare available host identity and fingerprint, disclosing absent stable identity as described in [preflight](../trip-explorer-init/SKILL.md#invocation-preflight).
 Missing required CLI identity, changed profile/runtime, or unestablished native continuity requires affected live preflight under existing authorization. An absent stable native identifier alone is not drift; version drift invalidates proof, not eligibility.
 CLI versions are tested snapshots, not an allowlist or range; apply [capability-based selection and preflight](../trip-explorer-init/SKILL.md#delegated-role-selection) to unlisted versions too.
 Use the existing configuration process for a qualified native-agent/custom adapter if the built-in interface is incompatible. Never silently drop authority flags or substitute profiles. Follow the recovery rules before replacing a failed call.
@@ -93,6 +91,10 @@ resume built-in CLIs with `--resume-session <UUID>` from the same role/profile/l
 receipt through the runner or `cmux_observer.py launch`. Never select the latest
 session or resume fresh verifiers. Use distinct result/completion paths per call
 and record native IDs separately from logical identity.
+For [Google Antigravity](../trip-explorer-init/SKILL.md#google-antigravity), use
+the validated JSON conversation ID. Check requested file effects independently
+and keep command-based checks with the manager. A quota error or missing
+result cannot authorize a retry or a provider change.
 For older or custom output, establish whether usage is per invocation or cumulative before interpreting totals; keep unproven metrics unknown.
 
 Normalize one workflow base, role labels, and optional lane labels to lowercase
