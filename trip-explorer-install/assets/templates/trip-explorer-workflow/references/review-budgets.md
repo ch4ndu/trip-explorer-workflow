@@ -33,9 +33,12 @@ Record delivery, substantive assessment and gate closure separately:
 
 ## Ordinary plan and code review
 
-**Plan review.** Allow two substantive judgments and up to three automatic
-deliveries. A further substantive plan review requires an explicit maintainer
-decision and must fit within five ordinary plan-review deliveries.
+**Plan review.** Each task may use up to **five plan-review deliveries**
+without further permission. After the initial review, consolidate accepted
+findings, revise the plan and ask the retained reviewer to recheck it as
+needed. Stop on approval. If the fifth delivery leaves the plan unapproved,
+report the open findings and stop. Plan review has its own budget separate
+from code review.
 
 **Code review.** Each task may use up to **five code-review deliveries**
 without further permission. Start with one integrated review. For each

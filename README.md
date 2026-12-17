@@ -844,7 +844,10 @@ provider interfaces.
    scope, an unresolved census, or a later deterministic rescue condition.
 2. The manager drafts a concrete plan and the configured Plan reviewer
    checks the acceptance path through the real consumer and identifies any
-   evidence that requires a later artifact, device or operator.
+   evidence that requires a later artifact, device or operator. The manager
+   can revise the plan and request rechecks without asking permission between
+   rounds. Stop on approval or after five plan-review calls, whichever comes
+   first. If the plan remains unapproved, report the open findings and stop.
 3. The user approves and authorizes the reviewed revision in one decision.
 4. One retained Implementer/fixer owns tightly coupled work. Multiple writers
    are allowed only for genuinely independent, exact-file lanes with frozen

@@ -67,7 +67,7 @@ effort, authority, or session mode.
 | Role | Required authority | Required session | Purpose |
 | --- | --- | --- | --- |
 | Explorer | `read-only` | `retained` | Conditional repository evidence specialist, retained only while an activated uncertainty remains open. |
-| Plan reviewer | `read-only` | `retained` | Independent reviewer; five ordinary deliveries maximum. |
+| Plan reviewer | `read-only` | `retained` | Up to five plan-review deliveries per task. |
 | Implementer/fixer | `workspace-write` | `retained` | One writer per independent exact-ownership lane; never integration or completion owner. |
 | Code reviewer | `read-only` | `retained` | Up to five code-review deliveries per task, including final repair. |
 | Final verifier | `read-only` | `fresh` | Fresh verifier of the frozen final candidate. |
@@ -106,11 +106,11 @@ counters, findings, ownership, and authoritative context.
 
 Use [review budgets and dispositions](references/review-budgets.md) for plan,
 code, and final review. Count deliveries (including ambiguity) separately from
-substantive assessments and closure. Plan review allows two automatic substantive
-rounds, three automatic deliveries and five ordinary deliveries overall.
-Code review may use up to five deliveries per task without a round-by-round
-permission prompt. Count a delivered infrastructure replacement or final-repair
-code recheck within that five. Never relaunch an ambiguous attempt.
+substantive assessments and closure. Plan review and code review each allow
+up to five deliveries per task without round-by-round permission. Count a
+delivered infrastructure replacement against the corresponding review budget
+and a final-repair code recheck against the code-review budget. Never relaunch
+an ambiguous attempt.
 
 Use one ignored [task report](references/reports.md#durable-context-timing-and-acceptance)
 for current scope, status, acceptance, approval, evidence and timing. Use
@@ -173,8 +173,9 @@ retention, and second-rescue approval rules to every invocation.
    change.
 6. Include the baseline [review questions](references/engineering-baseline.md#role-handoffs-and-review) in the reviewer handoff. Have the retained plan reviewer return exactly `APPROVED`,
    `REQUEST_CHANGES`, or `NEEDS_REWORK`. Preserve every finding/disposition and
-   use one initial review and one retained recheck after consolidated revisions.
-   Then apply the combined consent decision under Entry and authority.
+   repeat focused rechecks after consolidated revisions until approval or the
+   five-delivery limit. Only after approval, apply the combined consent decision
+   under Entry and authority.
 
 ## Authorized implementation and review
 

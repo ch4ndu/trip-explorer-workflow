@@ -39,10 +39,10 @@ commands, platform gates, and final report language.
   framework, dependency, permanent harness, exhaustive low-value permutations,
   or materially disproportionate test growth. Do not run a device, emulator,
   simulator, or live runtime path unless explicitly authorized.
-- Count delivered attempts and substantive reviews separately. Plan review has two
-  automatic substantive rounds. Every task can use all five code-review
-  deliveries as needed without additional permission, including any code
-  recheck after final repair. Stop on approval or at the ceiling. One proven terminal
+- Count delivered attempts and substantive reviews separately. Plan review and
+  code review each allow up to five deliveries per task without additional
+  permission. Count any code recheck after final repair against the code-review
+  budget. Stop on approval or at the ceiling. One proven terminal
   infrastructure failure can receive a bounded replacement after recovery.
   Ambiguous dispatch stops replacement. Apply the workflow's cumulative
   ceilings across aliases, resumes and provider changes, including final repair.
