@@ -12,7 +12,7 @@ from pathlib import Path
 
 REQUIRED = (
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
-    "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/install.py", "scripts/role_config.py", "scripts/validate_installed.py",
+    "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/runtime_storage.py", "scripts/install.py", "scripts/role_config.py", "scripts/validate_installed.py",
     "scripts/agy_cli.py", "scripts/claude_console.py", "runtime-files.json", "scripts/export_bundle.py",
     "scripts/workflow_doctor.py", "scripts/upgrade_preview.py", "scripts/run_report.py", "scripts/check_evidence.py",
     "assets/templates/trip-explorer-init/SKILL.md", "assets/templates/trip-explorer-init/agents/openai.yaml",
@@ -29,7 +29,7 @@ REQUIRED = (
     "assets/templates/trip-explorer-workflow/references/reports.md",
     "assets/templates/trip-explorer-workflow/assets/report.html",
 )
-REQUIRED_RUNTIME = {"cmux_observer.py", "cmux_role_runner.py", "agy_cli.py", "claude_console.py", "role_config.py",
+REQUIRED_RUNTIME = {"cmux_observer.py", "cmux_role_runner.py", "runtime_storage.py", "agy_cli.py", "claude_console.py", "role_config.py",
                     "validate_installed.py", "workflow_doctor.py", "upgrade_preview.py", "run_report.py", "check_evidence.py"}
 
 

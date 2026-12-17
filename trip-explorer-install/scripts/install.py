@@ -8,7 +8,6 @@ import hashlib
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -17,6 +16,7 @@ from typing import Optional
 
 sys.dont_write_bytecode = True
 from role_config import validate_role_configuration
+from runtime_storage import ensure_local_ignore, repository
 from validate_package import REQUIRED_RUNTIME
 from validate_installed import guidance_path
 
@@ -33,20 +33,6 @@ def hash_tree(root: Path) -> dict[str, str]:
         if path.is_file():
             result[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
-
-
-def repository(path: Path) -> Path:
-    resolved = path.resolve(strict=True)
-    if not resolved.is_dir() or resolved == Path(resolved.anchor):
-        raise RuntimeError("project must be a non-root directory")
-    command = ["git", "-C", str(resolved), "rev-parse", "--show-toplevel"]
-    result = subprocess.run(command, check=False, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError("project must be inside a Git repository")
-    root = Path(result.stdout.strip()).resolve(strict=True)
-    if root != resolved:
-        raise RuntimeError(f"--project must be the repository root: {root}")
-    return root
 
 
 def version_tuple(value: str) -> tuple[int, int, int, str]:
@@ -66,32 +52,6 @@ def safe_destination(project: Path, relative: str) -> Path:
     if project != resolved_parent and project not in resolved_parent.parents:
         raise RuntimeError(f"destination escapes project: {candidate}")
     return candidate
-
-
-def ensure_local_ignore(project: Path) -> None:
-    safe_destination(project, ".local/trip-explorer")
-    probe = ".local/trip-explorer/.ignore-probe"
-    check = subprocess.run(["git", "-C", str(project), "check-ignore", "-q", probe], check=False)
-    if check.returncode == 0:
-        return
-    location = subprocess.run(
-        ["git", "-C", str(project), "rev-parse", "--git-path", "info/exclude"],
-        check=True, capture_output=True, text=True,
-    ).stdout.strip()
-    exclude = Path(location)
-    if not exclude.is_absolute():
-        exclude = project / exclude
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    existing = exclude.read_text() if exclude.exists() else ""
-    rule = "/.local/trip-explorer/"
-    if rule not in existing.splitlines():
-        with exclude.open("a") as stream:
-            if existing and not existing.endswith("\n"):
-                stream.write("\n")
-            stream.write(rule + "\n")
-    verified = subprocess.run(["git", "-C", str(project), "check-ignore", "-q", probe], check=False)
-    if verified.returncode != 0:
-        raise RuntimeError("failed to establish ignore rule for .local/trip-explorer/")
 
 
 def relative_paths(project: Path, values: list[str]) -> list[str]:

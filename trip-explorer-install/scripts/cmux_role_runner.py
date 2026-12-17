@@ -26,6 +26,7 @@ from agy_cli import agy_command, run_agy
 from claude_console import run_claude, terminal_text
 from cmux_observer import WORKSPACE_ID_PATTERN
 from role_config import is_antigravity, ROLE_REQUIREMENTS, validate_role_configuration
+from runtime_storage import reject_tracked, repository, unignored
 from run_report import RUNNER_STAGING, RuntimeStatus, atomic_json, status_path, unknown_usage
 
 
@@ -71,21 +72,10 @@ def paths_overlap(paths: tuple[Path, ...]) -> bool:
     return len(set(paths)) != len(paths) or any(path in other.parents for path in paths for other in paths)
 
 
-def require_ignored_staging(project: Path, paths: tuple[Path, ...]) -> None:
-    relative_paths = [os.fsencode(path.relative_to(project)) for path in paths]
-    checked = subprocess.run(
-        ["git", "-C", str(project), "check-ignore", "--verbose", "-z", "--stdin"],
-        input=b"\0".join(relative_paths) + b"\0", capture_output=True, check=False,
-    )
-    if checked.returncode not in (0, 1):
-        raise RuntimeError("could not verify Git ignore coverage for private runner staging")
-    # Verbose output can include negated matches. Only positive patterns establish coverage.
-    fields = checked.stdout.split(b"\0")
-    ignored = {path for pattern, path in zip(fields[2::4], fields[3::4])
-               if pattern and not pattern.startswith(b"!")}
-    for path, relative in zip(paths, relative_paths):
-        if relative not in ignored:
-            raise RuntimeError(f"Git must ignore private runner staging path: {path.relative_to(project)}")
+def require_ignored_paths(project: Path, paths: tuple[Path, ...], purpose: str) -> None:
+    exposed = unignored(project, [path.relative_to(project).as_posix() for path in paths])
+    if exposed:
+        raise RuntimeError(f"Git must ignore {purpose} path: {exposed[0]}")
 
 
 @contextmanager
@@ -233,10 +223,7 @@ def main() -> int:
     parser.add_argument("--notify-workspace", help="Exact cmux workspace ref or UUID for best-effort completion notification")
     args = parser.parse_args()
 
-    project = args.project.resolve(strict=True)
-    git_root = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"], check=False, capture_output=True, text=True)
-    if git_root.returncode != 0 or Path(git_root.stdout.strip()).resolve() != project:
-        raise RuntimeError("--project must be the Git repository root")
+    project = repository(args.project)
     runtime_root = project / ".local" / "trip-explorer"
     prompt_file = runtime_path(args.prompt_file, runtime_root)
     result_file = runtime_path(args.result_file, runtime_root)
@@ -250,6 +237,9 @@ def main() -> int:
         raise RuntimeError("prompt and output paths must be distinct and nonoverlapping")
     if any(path.exists() for path in outputs):
         raise RuntimeError("output paths must be unused for each invocation")
+    # Direct launches also need safe storage before any status or receipt is written.
+    reject_tracked(project)
+    require_ignored_paths(project, paths, "task runtime")
     for parent in {path.parent for path in outputs}:
         parent.mkdir(parents=True, exist_ok=True)
 
@@ -303,7 +293,7 @@ def main() -> int:
                 raise RuntimeError("prepared prompt and staged provider paths must be distinct and nonoverlapping")
             for parent in {path.parent for path in staged_paths}:
                 parent.mkdir(parents=True, exist_ok=True)
-            require_ignored_staging(project, staged_paths)
+            require_ignored_paths(project, staged_paths, "private runner staging")
             provider_writes_result = builtin == "codex"
             if builtin == "codex":
                 command = codex_command(executable, project, prompt, provider_result_file, profile, resume)

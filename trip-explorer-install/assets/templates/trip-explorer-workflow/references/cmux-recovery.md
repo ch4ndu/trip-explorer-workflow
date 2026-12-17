@@ -78,6 +78,10 @@ arguments. The stdout path uses exclusive runner writes. The runner treats
 custom completion output as private adapter data. Codex also
 writes its final message to staging. The runner publishes the requested result
 exclusively and preserves any file already occupying that destination.
+Before creating output directories or status files, the runner rejects tracked
+runtime files and verifies Git ignores the prompt and all output paths.
+A failure here exits without a receipt. Inspect the original process and
+diagnostics before proceeding. A missing receipt alone never permits a retry.
 After claiming the invocation status, the runner checks staging and verifies
 that Git ignores each exact staged file path before writing any staged content.
 Unusable staging, overlapping paths, and exposed paths produce a pre-dispatch

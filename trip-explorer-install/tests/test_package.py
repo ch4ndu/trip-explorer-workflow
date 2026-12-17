@@ -658,6 +658,18 @@ class PackageTest(unittest.TestCase):
                 self.assertFalse(result.exists())
                 self.assertFalse((root / "args.json").exists())
 
+    def test_runner_rejects_exposed_output_before_writing_status(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            args, env, result, receipt = self.runner_fixture(root, "codex", "raise AssertionError\n")
+            (root / "project/.git/info/exclude").write_text("")
+            env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull)
+            run = command(*args, env=env)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("Git must ignore task runtime path", run.stderr)
+            for path in (result, receipt, status_path(receipt), root / "args.json"):
+                self.assertFalse(path.exists())
+
     def test_runner_checks_exact_staged_paths_for_git_ignore_coverage(self) -> None:
         for exposed in (None, "prompt.direct", "result", "receipt.json"):
             with self.subTest(exposed=exposed), tempfile.TemporaryDirectory() as temporary:

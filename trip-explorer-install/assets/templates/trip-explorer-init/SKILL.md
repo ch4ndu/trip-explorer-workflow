@@ -250,8 +250,10 @@ approval. Then:
    Record the chosen project-relative skill directory as manifest `skills_root`.
 4. Copy every helper named by package `runtime-files.json` beneath
    `.agents/trip-explorer/bin/`; record their hashes and the unchanged base.
-5. Add `/.local/trip-explorer/` to the repository-local Git exclude file only
-   when not already ignored, then verify with `git check-ignore`.
+5. Check for tracked runtime files and unsafe paths. If needed, add only
+   `/.local/trip-explorer/` to the file Git resolves with
+   `git rev-parse --git-path info/exclude`. Verify with `git check-ignore`.
+   Defer task directory creation to [first use](../trip-explorer-workflow/references/reports.md#first-use-storage).
 6. Preserve `AGENTS.md`, config, adapters, and preflight as project-owned state.
 
 Build the complete staged result before moving it into final paths. On any

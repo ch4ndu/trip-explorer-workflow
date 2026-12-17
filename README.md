@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.15.2-blue)
+![Version](https://img.shields.io/badge/version-0.15.3-blue)
 
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
@@ -401,10 +401,10 @@ the workflow is ready. You can also confirm these human-visible signals:
 - `AGENTS.md` is unchanged unless you approved the exact patch; and
 - `.local/trip-explorer/` is ignored by Git.
 
-From the project root, this command should print the ignored probe path:
+From the project root, this command should print the ignored runtime directory:
 
 ```bash
-git check-ignore .local/trip-explorer/.ignore-probe
+git check-ignore .local/trip-explorer/
 ```
 
 If setup installed the optional runtime helpers and Python happens to be
@@ -417,6 +417,26 @@ python3 .agents/trip-explorer/bin/validate_installed.py --project .
 
 Do not treat a partial file tree or an unfinished question as a successful
 install. Init is complete only after the final validation passes.
+
+### First use in a checkout
+
+Before writing a task report, prompt or preflight record, the manager prepares
+`.local/trip-explorer/<context_id>/` in the active Git checkout. This also works
+after a fresh clone or when the workflow and its profiles are installed globally.
+The global workflow reads existing project guidance and build commands without
+creating a project installation. Read-only audits skip setup.
+
+If Git does not already ignore the runtime area, setup appends
+`/.local/trip-explorer/` to the exclude file found by
+`git rev-parse --git-path info/exclude`. Linked worktrees share that file and
+keep separate task directories. Setup preserves `.gitignore` and existing
+reports. It stops on tracked runtime files, unsafe paths, conflicting ignore
+rules or insufficient permissions.
+
+For a read-only check, run the [storage helper](trip-explorer-install/scripts/runtime_storage.py)
+with `--project .` from the Git root. The manager uses `--prepare` and
+`--context-id` for authorized writes. See the [storage procedure](trip-explorer-install/assets/templates/trip-explorer-workflow/references/reports.md#first-use-storage)
+for hosts without Python.
 
 ## Troubleshooting installation
 
@@ -885,16 +905,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.15.2
+mkdir -p .local/trip-explorer/upgrade-source/0.15.3
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.15.2/
+      .local/trip-explorer/upgrade-source/0.15.3/
 ```
 
-Replace `0.15.2` with the version you actually downloaded. Then invoke the
+Replace `0.15.3` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -920,10 +940,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.15.2
+  --candidate .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.15.3
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -941,8 +961,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.15.2/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.15.2/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.15.3/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -961,9 +981,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.15.2.zip
+  --output .local/dist/trip-explorer-workflow-0.15.3.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.15.2.zip
+  --verify .local/dist/trip-explorer-workflow-0.15.3.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -975,8 +995,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.15.2/`, then give the extracted
-`trip-explorer-workflow-0.15.2/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.15.3/`, then give the extracted
+`trip-explorer-workflow-0.15.3/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.

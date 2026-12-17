@@ -16,6 +16,8 @@ commands, platform gates, and final report language.
   standing grants and deliberately stricter project policies. Recover legacy
   grants on resume. A material change outside the grant needs a new decision.
   The manager may write local planning records while production is read-only.
+- Before the first authorized task write, follow [first-use storage](../assets/templates/trip-explorer-workflow/references/reports.md#first-use-storage).
+  Keep read-only audits and diagnostics free of setup writes.
 - Require an explicit `reports.format` choice (`md` or `html`) during installation
   and offer to retain or change it during upgrades. Use the shared
   [report contract](../assets/templates/trip-explorer-workflow/references/reports.md)

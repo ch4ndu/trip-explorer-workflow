@@ -9,7 +9,6 @@ import json
 import os
 import re
 import stat
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,6 +16,7 @@ from typing import Any
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from role_config import validate_role_configuration
+from runtime_storage import check_local_ignore
 
 
 SKILLS = ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow")
@@ -224,13 +224,12 @@ def inspect_installation(project: Path) -> tuple[dict[str, Any], dict[str, Any]]
     for problem in problems:
         checks.append(check_item("configuration.role", "error", problem, "Correct the named role/adapter/profile field and rerun affected profile preflight before use."))
     try:
-        report["local_state_ignored"] = subprocess.run(
-            ["git", "-C", str(project), "check-ignore", "-q", ".local/trip-explorer/.ignore-probe"],
-            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
-        ).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    checks.append(check_item("installation.local_ignore", "pass" if report["local_state_ignored"] else "error", "Local workflow artifacts are ignored by Git." if report["local_state_ignored"] else "Local workflow artifact ignore rule is missing or could not be verified.", "" if report["local_state_ignored"] else "Add /.local/trip-explorer/ to project Git ignore rules."))
+        check_local_ignore(project)
+        report["local_state_ignored"] = True
+        checks.append(check_item("installation.local_ignore", "pass", "Local workflow artifacts are ignored by Git."))
+    except (OSError, RuntimeError, ValueError) as error:
+        checks.append(check_item("installation.local_ignore", "error", str(error),
+                                 "Review task storage with runtime_storage.py --project . before writing."))
     return report, documents
 
 

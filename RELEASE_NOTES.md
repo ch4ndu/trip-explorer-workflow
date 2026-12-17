@@ -1,3 +1,13 @@
+# 0.15.3
+
+- Prepare ignored task storage on first use. Reuse existing exclusions or add
+  only `/.local/trip-explorer/` to Git's local exclude file. Keep read-only
+  audits and diagnostics free of setup writes.
+- Check for tracked runtime files, unsafe paths and exposed reports before
+  writing. Verify prompt and output paths before starting a role.
+- Allow up to five plan-review deliveries without further permission. Stop
+  on approval or at the limit. Implementation still requires authorization.
+
 # 0.15.2
 
 - Keep the manager active until required roles finish. Use native waits or

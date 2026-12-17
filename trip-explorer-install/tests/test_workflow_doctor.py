@@ -32,7 +32,7 @@ class DoctorTest(unittest.TestCase):
         state = project / ".agents/trip-explorer"
         runtime = state / "bin"
         runtime.mkdir(parents=True)
-        for name in ("role_config.py", "validate_installed.py", "workflow_doctor.py"):
+        for name in ("role_config.py", "runtime_storage.py", "validate_installed.py", "workflow_doctor.py"):
             shutil.copyfile(SCRIPTS / name, runtime / name)
         for skill in SKILLS:
             destination = project / ".agents/skills" / skill

@@ -6,12 +6,40 @@ Read `reports.format` from installed config: `md` or `html`. A missing or invali
 choice is a configuration decision, not permission to pick a default. Init asks;
 upgrade offers to retain or change the preference and proposes an exact patch.
 
+## First-use storage
+
+The manager prepares storage once before writing in a new or resumed task.
+Use the active Git root and one safe directory name for `context_id`. Reuse
+the original ID on resume. Read-only audits and diagnostics skip preparation.
+
+```sh
+python3 .agents/trip-explorer/bin/runtime_storage.py --project "$PWD" --prepare --context-id "$context_id"
+```
+
+Without `--prepare` the helper only checks readiness. Preparation reuses
+existing Git exclusions. If needed, it adds only `/.local/trip-explorer/`
+to Git's repository exclude file, shared by linked worktrees. It verifies
+the exclusion before creating `.local/trip-explorer/<context_id>/` in the
+current worktree. Keep existing reports and history intact.
+
+On a host without Python, perform the same checks with Git and filesystem
+tools. Check the Git root and `git ls-files -- .local/trip-explorer` first.
+Resolve the exclude file with `git rev-parse --git-path info/exclude`. Preserve
+its contents, append the rule on its own line only if needed, verify coverage
+again and then create the task directory.
+
+Stop before writing on a failed check, tracked runtime files, symlinked paths,
+conflicting rules or insufficient permissions. Never untrack files or edit
+`.gitignore`, project instructions, credentials or role settings during setup.
+Verify that each actual destination is inside the task directory, free of
+symlinks and ignored by Git. Setup grants no implementation or provider authority.
+
 ## One durable task record
 
 For new tasks, use `.local/trip-explorer/<context_id>/report.md` or `report.html`.
 The manager may create and update this ignored report during planning; that
 permission does not authorize production edits, builds, or delegated writes.
-Check containment, non-symlink ancestry, and the existing ignore rule first.
+Follow [first-use storage](#first-use-storage) before the first write.
 An explicitly read-only audit still returns findings in chat unless saving a
 report is authorized. Standalone research/review reports use the same format
 when requested; do not create additional files for routine phase updates.
@@ -147,8 +175,8 @@ Do not claim click-to-browser success unless actually observed in that CLI.
 
 Use one ignored task report per [report contract](#one-durable-task-record), in
 `reports.format`. Validate that it is a strict non-symlink descendant.
-Before writing, require `git check-ignore` to confirm `.local/trip-explorer/`
-is ignored; stop with an adaptation error if it is not.
+Use `git check-ignore` to verify the runtime directory and the selected report
+path. Stop if either remains exposed after [setup](#first-use-storage).
 Planning permits manager-owned report writes only; keep approval in chat.
 Keep one current status, candidate identity, outstanding user-visible requirement,
 next owner and links to evidence. Preserve prior states as history. Record who

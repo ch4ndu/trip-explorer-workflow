@@ -8,6 +8,10 @@ description: Run an opt-in engineering workflow with deterministic conditional E
 For an explicitly requested guidance audit, follow [the read-only audit entry](references/guidance-quality.md#guidance-drift-audit)
 and return its report; do not enter the engineering or role-preflight flow below.
 
+Before the first authorized task write, including a preflight record, report
+or prompt, the manager [prepares local storage](references/reports.md#first-use-storage)
+for the new or resumed task. Skip setup for read-only work.
+
 Apply [correction guidance](references/guidance-quality.md#corrections-and-durable-lessons) whenever user input corrects the active task.
 Apply the [engineering baseline](references/engineering-baseline.md) before planning and in every role handoff.
 Use existing gates; baseline checks do not automatically activate Explorer or add approval rounds.
