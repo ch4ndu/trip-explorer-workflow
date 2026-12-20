@@ -9,6 +9,22 @@ Install into an existing Git repository through the active coding agent. Git
 and a file-capable host agent are required; Python is optional enhanced-runtime
 tooling, not an installation requirement.
 
+## Optional global use
+
+Only on explicit selection, stage the bundled workflow and init templates as
+sibling skill directories in a **separate**, trusted user location. Copy the
+scripts named by `runtime-files.json` from this package's `scripts/` into
+`trip-explorer-workflow/bin/`. Compare the copies to their sources. Preserve
+any customized installation, role bindings, proof and rollback copy. Review
+the differences before separately authorized activation and record exactly
+what changed. Never point the global skill at project-provided executables.
+
+Follow [global setup and discovery](assets/templates/trip-explorer-workflow/references/maintenance.md#global-setup-and-discovery)
+to qualify the machine once. Check a plain checkout and any existing project
+preferences before activation. No project init or onboarding is required for
+each new repository. To revert, select the previous trusted copy and its
+matching settings. Leave project reports and counters in place.
+
 ## Fresh installation
 
 1. Resolve the exact target repository root and inspect status, existing agent

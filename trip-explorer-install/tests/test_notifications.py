@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -12,9 +13,43 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from cmux_observer import WORKSPACE_ID_PATTERN, available, launch, notify_completion, parse_workspace, start, main
+import run_report
+import test_package as fixtures
 
 
 class CompletionNoticesTest(unittest.TestCase):
+    def test_managed_completion_preserves_receipt_without_notice(self):
+        invocation = "22222222-2222-4222-8222-222222222222"
+        session = "11111111-1111-4111-8111-111111111111"
+        for code, outcome in ((0, "completed"), (7, "failed")):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                body = f"final('Assessment')\nsys.exit({code})\n"
+                _, env, result, receipt = fixtures.PackageTest().runner_fixture(root, "claude", body)
+                args = Namespace(workspace="workspace:7", surface="surface:2", role="code_reviewer",
+                                 project=root / "project", prompt_file=receipt.parent / "prompt",
+                                 result_file=result, completion_file=receipt, invocation_id=invocation,
+                                 resume_session=session)
+                env["TRIP_CMUX"] = "off"
+                with patch.dict(os.environ, PYTHON=sys.executable, TRIP_CMUX="off"), patch(
+                    "cmux_observer.cmux_command", return_value=subprocess.CompletedProcess([], 0)
+                ) as calls:
+                    self.assertEqual(launch(args, "cmux"), 0)
+                send = next(call.args for call in calls.call_args_list if call.args[1] == "send")
+                run = subprocess.run(shlex.split(send[-1]), env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(run.returncode, code, run.stderr)
+                record = json.loads(receipt.read_text())
+                self.assertEqual((record["invocation_id"], record["native_session_id"]), (invocation, session))
+                self.assertEqual((record["status"], record["provider_exit_code"]), (outcome, code))
+                self.assertEqual(result.read_text(), "Assessment")
+                expected = {key: record[key] for key in run_report.PROFILE_FIELDS}
+                expected.update(project=str(args.project), role=args.role, invocation_id=invocation,
+                                resume_session=session, result_file=str(result), completion_file=str(receipt))
+                row = run_report.inspect_attempt(expected)
+                self.assertEqual((row["exit_code"], row["artifact"]), (int(code != 0), "verified"))
+                self.assertFalse(receipt.with_name(receipt.name + ".notice.json").exists())
+                self.assertNotIn("[TRIP notice]", run.stderr)
+
     def test_invalid_observer_workspace_never_delivers_a_role(self):
         with patch("cmux_observer.cmux_command") as send, patch("cmux_observer.result", return_value=0) as result:
             for workspace in ("7", "current", "workspace:7bad", "01234567-" + "a" * 27):

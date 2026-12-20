@@ -9,5 +9,9 @@
   "workflow_doctor.py",
   "upgrade_preview.py",
   "run_report.py",
-  "check_evidence.py"
+  "check_evidence.py",
+  "candidate.py",
+  "global_state.py",
+  "project_context.py",
+  "qualify.py"
 ]

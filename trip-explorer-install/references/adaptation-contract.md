@@ -8,6 +8,13 @@ A project installation owns repository-specific guidance, delegated-role
 profiles/adapters, preflight evidence, documentation ownership, build/test
 commands, platform gates, and final report language.
 
+In [explicit global mode](../assets/templates/trip-explorer-workflow/references/maintenance.md#global-setup-and-discovery),
+the trusted user installation owns role selection, adapters, qualification
+and default preferences. The checkout still owns engineering rules and
+verification. Project instructions and a TRIP installation are optional.
+Use the active worktree for reports and recheck local evidence on every task.
+Never inherit permission, counters or approval from another project.
+
 ## Required invariants
 
 - After independent review, ask once whether to approve and implement the
@@ -181,8 +188,10 @@ messages and tool arguments. Cumulative Claude usage is attributed once per
 compatible session. Older or custom CLI output must establish whether usage is
 per invocation or cumulative before totals are interpreted; otherwise report
 those metrics as unknown rather than applying unproven accounting semantics.
-cmux completion notices are attempted once for an explicit workspace after the
-receipt exists, without changing the role outcome or waking a manager. The
+Managed launches, including fallback and resume, keep role completion silent.
+Only the manager requests user attention through the verified host. A standalone
+runner may opt into one notice after saving the receipt. Notification delivery
+never changes the role outcome or wakes the manager. The
 optional acceptance checker
 distinguishes requested-outcome evidence from builds/tests and checks scoped
 freshness; it never substitutes for manager review or completion.

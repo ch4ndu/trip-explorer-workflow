@@ -34,6 +34,29 @@ exact task target; ask when ambiguous. Save the verified workspace in the ledger
 and pass it to `start --workspace` and every role launch. Directory or focus alone
 is insufficient when multiple tasks share a workspace.
 
+For a targeted wait, prepare [exact role results](maintenance.md#exact-role-results)
+before launch. In global mode use the trusted observer and explicit state.
+
+## Manager notifications
+
+Only the manager asks for attention. Use the manager host's existing alert
+when a decision or approval is required, an unresolved blocker stops progress,
+or the manager reports the verified or incomplete outcome. Combine a blocker
+and its request for input into one message. On resume, check the task report
+before repeating a request or outcome. Keep routine progress in the manager's
+status, progress bar and logs.
+
+Leave role panes visible. Never pass `--notify-workspace` on managed launches,
+including direct fallback, repairs and resumes. Never send role notices to
+the manager pane. Wait for the original result and receipt in the active turn.
+If the manager exits, reconcile those records once on resume.
+
+Check alert behavior in the intended host and workspace before rollout.
+A role receipt proves no desktop delivery. If a provider alerts independently
+or manager alerts are missing, duplicated or misdirected, hold activation and
+identify the source. Preserve unrelated hooks and interactive sessions.
+Do not add a second sender or infer the manager's target from focus.
+
 ## Role consoles and recovery
 
 The ledger and normal workflow always operate without cmux. Read

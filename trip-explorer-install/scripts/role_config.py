@@ -76,7 +76,10 @@ def validate_role_configuration(
     config: object,
     adapters: object,
     preflight: object,
+    *,
+    proof_role: str | None = None,
 ) -> list[str]:
+    """Validate shared invariants globally, optionally limiting proof checks to one role's profile."""
     problems: list[str] = []
     if not isinstance(config, dict):
         return ["config must be an object"]
@@ -198,6 +201,18 @@ def validate_role_configuration(
         if session == "retained" and capabilities.get("resume") is not True:
             problems.append(f"adapter {adapter_id} cannot resume retained role {role}")
 
+    if proof_role is not None:
+        if proof_role not in ROLE_REQUIREMENTS:
+            problems.append(f"unknown role: {proof_role}")
+        if problems:
+            return problems
+        required = {roles[proof_role]["profile"]}
+    else:
+        required = {
+            value["profile"] for value in roles.values()
+            if isinstance(value, dict) and isinstance(value.get("profile"), str)
+        }
+
     receipts = preflight.get("receipts")
     if not isinstance(receipts, list):
         problems.append("preflight.receipts must be an array")
@@ -211,6 +226,13 @@ def validate_role_configuration(
         if not isinstance(profile_ids, list) or not all(isinstance(item, str) for item in profile_ids):
             problems.append(f"preflight receipt {index} requires profile_ids")
             continue
+        if proof_role is not None:
+            for profile_id in profile_ids:
+                if not isinstance(profiles.get(profile_id), dict):
+                    problems.append(f"preflight references unknown profile: {profile_id}")
+            profile_ids = [item for item in profile_ids if item in required]
+            if not profile_ids:
+                continue
         if receipt.get("result") != "pass" or receipt.get("nonce_matched") is not True:
             problems.append(f"preflight receipt did not pass: {index}")
             continue
@@ -235,10 +257,83 @@ def validate_role_configuration(
                 problems.append(f"preflight model evidence missing for profile {profile_id}")
             else:
                 passed_profiles.add(profile_id)
-    referenced_profiles = {
-        value.get("profile") for value in roles.values() if isinstance(value, dict) and isinstance(value.get("profile"), str)
-    }
-    missing = referenced_profiles - passed_profiles
+    missing = required - passed_profiles
     if missing:
         problems.append(f"profiles missing successful preflight: {sorted(missing)}")
     return problems
+
+
+def compare_profile(
+    profile_id: str, profile: dict[str, Any], adapter: dict[str, Any],
+    runtime: dict[str, Any], receipts: list[dict[str, Any]], *, strict: bool = False,
+) -> dict[str, Any]:
+    """Require every matching receipt to agree. Global callers require explicit capability and continuity."""
+    if not isinstance(receipts, list):
+        receipts = []
+    proofs = [item for item in receipts if isinstance(item, dict)
+              and isinstance(item.get("profile_ids"), list) and profile_id in item["profile_ids"]]
+    missing: set[str] = set()
+    drift: set[str] = set()
+    expected = {key: profile.get(key) for key in
+                ("adapter", "provider", "model", "effort", "service_tier", "authority", "session")}
+    expected["result"] = "pass"
+    if strict:
+        if profile.get("authority") == "read-only":
+            expected["capability"] = "read-only"
+        elif profile.get("authority") == "workspace-write":
+            expected["capability"] = "read-write"
+        else:
+            drift.add("authority")
+    if profile.get("provider") != adapter.get("provider"):
+        drift.add("provider")
+    manual = adapter.get("kind") in ("native-agent", "custom-cli")
+    fields = ["adapter_sha256"]
+    if not manual:
+        fields.extend(("cli_executable", "cli_version"))
+    for key in fields:
+        if isinstance(runtime.get(key), str) and runtime[key]:
+            expected[key] = runtime[key]
+        else:
+            missing.add(key)
+    if not proofs:
+        missing.add("receipt")
+    for proof in proofs:
+        for key, value in expected.items():
+            recorded = proof.get(key)
+            if value is not None and recorded in (None, ""):
+                missing.add(key)
+            elif recorded != value:
+                drift.add(key)
+        if "nonce_matched" not in proof:
+            missing.add("nonce_matched")
+        elif proof["nonce_matched"] is not True:
+            drift.add("nonce_matched")
+        if not isinstance(proof.get("model_evidence"), str) or not proof["model_evidence"].strip():
+            missing.add("model_evidence")
+        if "effective_model" in proof and proof["effective_model"] != profile.get("model"):
+            drift.add("effective_model")
+        if strict and "continuity" not in proof:
+            missing.add("continuity")
+        elif "continuity" in proof and proof["continuity"] is not True:
+            drift.add("continuity")
+        context = runtime.get("execution_context")
+        declarations = (profile, adapter) if strict else (profile,)
+        if context is not None or "execution_context" in proof or any("execution_context" in d for d in declarations):
+            if context is None or proof.get("execution_context") is None or (strict and not context):
+                missing.add("execution_context")
+            elif proof["execution_context"] != context:
+                drift.add("execution_context")
+            if any("execution_context" in d and d["execution_context"] != proof.get("execution_context")
+                   for d in declarations):
+                drift.add("execution_context")
+    continuity = "recorded"
+    if not proofs or any("continuity" not in proof for proof in proofs):
+        continuity = "unknown"
+    if "continuity" in drift:
+        continuity = "failed"
+    return {
+        "profile": profile_id, "adapter": profile.get("adapter"),
+        "missing": sorted(missing), "drift": sorted(drift),
+        "continuity": continuity,
+        "status": "drifted" if drift else "unverified" if missing else "manual" if manual else "matches",
+    }

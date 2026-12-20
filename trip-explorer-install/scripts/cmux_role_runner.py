@@ -24,10 +24,10 @@ from typing import Callable, Iterator
 sys.dont_write_bytecode = True
 from agy_cli import agy_command, run_agy
 from claude_console import run_claude, terminal_text
-from cmux_observer import WORKSPACE_ID_PATTERN
+from cmux_observer import WORKSPACE_ID_PATTERN, absolute_state_root
 from role_config import is_antigravity, ROLE_REQUIREMENTS, validate_role_configuration
 from runtime_storage import reject_tracked, repository, unignored
-from run_report import RUNNER_STAGING, RuntimeStatus, atomic_json, status_path, unknown_usage
+from run_report import RESERVED_ROOT_NAMES, RUNNER_STAGING, RuntimeStatus, atomic_json, canonical_uuid, status_path, unknown_usage
 
 
 DIRECT_ROLE_PREAMBLE = """You are already the TRIP Explorer workflow's {role} role.
@@ -216,9 +216,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--role", choices=tuple(ROLE_REQUIREMENTS), required=True)
     parser.add_argument("--project", type=Path, required=True)
+    parser.add_argument("--global-state", type=absolute_state_root)
     parser.add_argument("--prompt-file", type=Path, required=True)
     parser.add_argument("--result-file", type=Path, required=True)
     parser.add_argument("--completion-file", type=Path, required=True)
+    parser.add_argument("--invocation-id", type=canonical_uuid)
     parser.add_argument("--resume-session", help="Exact retained session UUID; never a latest-session selector")
     parser.add_argument("--notify-workspace", help="Exact cmux workspace ref or UUID for best-effort completion notification")
     args = parser.parse_args()
@@ -231,8 +233,8 @@ def main() -> int:
     activity_file = runtime_path(status_path(completion_file), runtime_root)
     outputs = (result_file, completion_file, activity_file)
     paths = (prompt_file, *outputs)
-    if any(path.relative_to(runtime_root).parts[0].casefold() == RUNNER_STAGING for path in paths):
-        raise RuntimeError("invocation paths must be outside private runner staging")
+    if any(path.relative_to(runtime_root).parts[0].casefold() in RESERVED_ROOT_NAMES for path in paths):
+        raise RuntimeError("invocation paths must be outside private runner staging and project-context.json")
     if paths_overlap(paths):
         raise RuntimeError("prompt and output paths must be distinct and nonoverlapping")
     if any(path.exists() for path in outputs):
@@ -246,21 +248,33 @@ def main() -> int:
     tracker = RuntimeStatus(completion_file, {
         "project": str(project), "role": args.role,
         "profile": None, "provider": None, "adapter": None, "model": None,
-    }, structured_tools=False)
+        "completion_file": str(completion_file), "result_file": str(result_file),
+        "resume_session": args.resume_session,
+    }, structured_tools=False, invocation_id=args.invocation_id)
     profile = {}
     builtin = None
     resume = requested_session_id = native_session_id = session_id_source = None
     result_artifact = result_sha256 = None
+    result_collision = False
     usage = unknown_usage()
     error = None
     try:
         try:
             if args.notify_workspace and not WORKSPACE_ID_PATTERN.fullmatch(args.notify_workspace):
                 raise RuntimeError("--notify-workspace must be an exact cmux workspace ref or UUID")
-            profile, adapter = load_role(project, args.role)
+            if args.global_state is None:
+                profile, adapter = load_role(project, args.role)
+            else:
+                try:
+                    from global_state import load_global_role
+                except ImportError as failure:
+                    raise RuntimeError("Global role support is unavailable in this installation") from failure
+                profile, adapter = load_global_role(project, args.role, args.global_state)
             builtin = adapter.get("builtin") if adapter["kind"] == "builtin-cli" else None
             tracker.value.update(profile=profile["id"], provider=profile["provider"], adapter=adapter["id"],
-                                 model=profile["model"], tool_counts_known=builtin == "claude")
+                                 model=profile["model"], authority=profile["authority"], session=profile["session"],
+                                 reasoning_effort=profile.get("effort"), service_tier=profile.get("service_tier"),
+                                 tool_counts_known=builtin == "claude")
             resume = str(uuid.UUID(args.resume_session)) if args.resume_session else None
             requested_session_id = resume
             if resume and profile["session"] != "retained":
@@ -375,7 +389,12 @@ def main() -> int:
                 result_sha256 = digest.hexdigest()
                 source.seek(0)
                 runtime_path(result_file, runtime_root)
-                with result_file.open("xb") as destination:
+                try:
+                    destination = result_file.open("xb")
+                except FileExistsError:
+                    result_collision = True
+                    raise
+                with destination:
                     shutil.copyfileobj(source, destination)
             result_artifact = result_file
 
@@ -407,7 +426,7 @@ def main() -> int:
         "exit_code": exit_code, "error": error,
         "reasoning_effort": profile.get("effort"), "result_file": str(result_file),
         "result_artifact": str(result_artifact) if result_artifact else None,
-        "result_sha256": result_sha256,
+        "result_sha256": result_sha256, "result_collision": result_collision,
         "session": profile.get("session"),
         "native_session_id": native_session_id, "resumed": bool(resume),
         "requested_session_id": requested_session_id, "service_tier": profile.get("service_tier"),

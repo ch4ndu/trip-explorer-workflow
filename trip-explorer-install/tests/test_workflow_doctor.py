@@ -20,6 +20,78 @@ from workflow_doctor import adapter_fingerprint, cli_version, diagnose, resolve_
 
 
 class DoctorTest(unittest.TestCase):
+    def test_global_roles_ignore_local_pins_and_isolate_proof_drift(self) -> None:
+        from global_state import load_global_role
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            project, local = self.fixture(root)
+            state = root / "trusted"
+            local.rename(state)
+            incomplete = diagnose(project, state)
+            self.assertEqual(incomplete["status"], "error")
+            self.assertEqual(incomplete["profiles"][0]["missing"], ["capability", "continuity"])
+            with self.assertRaisesRegex(RuntimeError, "explorer.*capability.*continuity"):
+                load_global_role(project, "explorer", state)
+
+            def qualify(data):
+                for receipt in data["receipts"]:
+                    capability = "read-write" if receipt["authority"] == "workspace-write" else "read-only"
+                    receipt.update(continuity=True, capability=capability)
+
+            self.update(state / "preflight.json", qualify)
+            self.assertEqual(diagnose(project, state)["status"], "healthy")
+            preflight = state / "preflight.json"
+            qualified = preflight.read_text()
+            self.update(preflight, lambda data: data["receipts"].pop(0))
+            self.assertEqual(diagnose(project, state)["status"], "error")
+            self.assertEqual(load_global_role(project, "implementer", state)[0]["id"], "implementer")
+            with self.assertRaisesRegex(RuntimeError, "missing successful preflight.*explorer"):
+                load_global_role(project, "explorer", state)
+            preflight.write_text(qualified)
+            local.mkdir()
+            (local / "config.json").write_text(json.dumps({
+                "roles": {"explorer": {"profile": "implementer"}},
+                "testing": {"coverage": "minimal", "grant": True},
+            }))
+            with (root / "fake-codex").open("w") as fake:
+                fake.write("""#!/bin/sh
+if [ "$1" = --version ]; then echo 'codex-cli 0.159.2'; exit 0; fi
+[ "$1" = exec ] && [ "$2" = --sandbox ] && [ "$3" = read-only ] || exit 77
+while [ "$#" -gt 1 ]; do
+    if [ "$1" = --output-last-message ]; then
+        echo 'session id: 12345678-1234-4123-8123-123456789abc' >&2
+        echo global > "$2"
+        exit 0
+    fi
+    shift
+done
+exit 77
+""")
+            task = project / ".local/trip-explorer/task"
+            task.mkdir(parents=True)
+            (task / "prompt").write_text("Inspect")
+            dispatch = subprocess.run([
+                sys.executable, str(SCRIPTS / "cmux_role_runner.py"), "--project", str(project),
+                "--global-state", str(state), "--role", "explorer", "--prompt-file", str(task / "prompt"),
+                "--result-file", str(task / "result"), "--completion-file", str(task / "receipt.json"),
+            ], capture_output=True, text=True, env=dict(os.environ, TRIP_CMUX="off"))
+            self.assertEqual(dispatch.returncode, 0, dispatch.stderr)
+            self.assertEqual((task / "result").read_text(), "global\n")
+            self.assertEqual(json.loads((task / "receipt.json").read_text())["profile"], "explorer")
+            self.update(state / "preflight.json", lambda data: data["receipts"][0].update(cli_version="0.1.0"))
+            report = diagnose(project, state)
+            self.assertEqual(report["sources"]["testing.coverage"], "project")
+            self.assertEqual(report["sources"]["reports.format"], "global")
+            self.assertEqual([p["profile"] for p in report["profiles"] if p["drift"]], ["explorer"])
+            with self.assertRaisesRegex(RuntimeError, "explorer.*cli_version"):
+                load_global_role(project, "explorer", state)
+            self.assertEqual(load_global_role(project, "implementer", state)[0]["id"], "implementer")
+            self.update(state / "adapters.json", lambda data: data["adapters"]["fixture"].update(description="changed"))
+            report = diagnose(project, state)
+            self.assertEqual(len(report["profiles"]), len(ROLE_REQUIREMENTS))
+            self.assertTrue(all("adapter_sha256" in p["drift"] for p in report["profiles"]))
+
     def fixture(self, root: Path, *, evidence: bool = True) -> tuple[Path, Path]:
         project = root / "project"
         project.mkdir()
@@ -66,6 +138,70 @@ class DoctorTest(unittest.TestCase):
         value = json.loads(path.read_text())
         change(value)
         path.write_text(json.dumps(value))
+
+    def test_project_context_counts_only_current_hints_and_refuses_unsafe_refresh(self) -> None:
+        from runtime_storage import prepare_runtime
+
+        with tempfile.TemporaryDirectory() as temporary:
+            project, _ = self.fixture(Path(temporary).resolve())
+
+            def discover(*args: str, expected: int = 0) -> dict:
+                result = subprocess.run([sys.executable, str(SCRIPTS / "project_context.py"),
+                                         "--project", str(project), *args], capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                return json.loads(result.stdout)
+
+            self.assertEqual(discover()["sources"]["guidance"], ["AGENTS.md"])
+            self.assertFalse((project / ".local").exists())
+            cache = prepare_runtime(project) / "project-context.json"
+            discover("--refresh")
+            original = cache.read_text()
+            (project / "CLAUDE.md").write_text("New guidance")
+            current = discover()
+            self.assertEqual(current["sources"]["guidance"], ["AGENTS.md", "CLAUDE.md"])
+            self.assertEqual(current["unchanged"], 1)
+            (project / "AGENTS.md").write_text("Changed")
+            self.assertEqual(discover()["unchanged"], 0)
+            self.assertEqual(cache.read_text(), original)
+            discover("--refresh")
+            self.assertEqual(discover()["unchanged"], 2)
+            self.update(cache, lambda data: data["hints"].append(["invalid"]))
+            self.assertEqual(discover()["unchanged"], 0)
+            cache.unlink()
+            cache.symlink_to(project / "AGENTS.md")
+            discover("--refresh", expected=1)
+            self.assertTrue(cache.is_symlink())
+            self.assertEqual((project / "AGENTS.md").read_text(), "Changed")
+
+    def test_offline_qualification_requires_versioned_models_and_codex_write_access(self) -> None:
+        from qualify import qualify
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            project, local = self.fixture(root)
+            state = root / "trusted"
+            local.rename(state)
+            config = state / "config.json"
+            profiles = json.loads(config.read_text())["profiles"]
+            for profile in profiles.values():
+                profile["model"] = "gpt-5.4"
+            self.update(config, lambda data: data.update(profiles=profiles))
+            with patch.object(Path, "cwd", return_value=project), patch("subprocess.Popen") as spawn:
+                qualify(state, ["implementer"], False, None)
+                with self.assertRaises(ValueError):
+                    qualify(state, ["explorer"], False, None)
+                self.update(state / "adapters.json", lambda data: data["adapters"]["fixture"].update(
+                    builtin="claude", provider="anthropic"))
+                for profile in profiles.values():
+                    profile.update(provider="anthropic", model="claude-sonnet-4-5")
+                self.update(config, lambda data: data.update(profiles=profiles))
+                qualify(state, ["explorer"], False, None)
+                for alias in ("sonnet", "claude-sonnet-4"):
+                    profiles["explorer"]["model"] = alias
+                    self.update(config, lambda data: data.update(profiles=profiles))
+                    with self.assertRaises(ValueError):
+                        qualify(state, ["explorer"], False, None)
+                spawn.assert_not_called()
 
     def test_verified_runtime_and_installed_command_leave_tree_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

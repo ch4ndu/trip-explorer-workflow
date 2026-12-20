@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.15.3-blue)
+![Version](https://img.shields.io/badge/version-0.16.0-blue)
 
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
@@ -19,6 +19,12 @@ format. A skill is simply a folder of instructions that a compatible coding
 agent can discover and follow. You copy the skill folders into your project,
 then start setup from your normal agent chat. Normal installation and upgrading
 require Git and an installed coding agent with repository access—not Python.
+
+For a machine with a trusted, qualified workflow, [global setup](trip-explorer-install/SKILL.md#optional-global-use)
+lets you invoke the skill in a Git checkout without adding project skills,
+configuration or an `AGENTS.md`. TRIP discovers the project's checks from
+its files and keeps task reports in the active worktree. Project-local
+installation remains the default.
 
 This project is inspired by and adapted from
 [PiLastDigit/TRIP-workflow](https://github.com/PiLastDigit/TRIP-workflow). It
@@ -905,16 +911,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.15.3
+mkdir -p .local/trip-explorer/upgrade-source/0.16.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.15.3/
+      .local/trip-explorer/upgrade-source/0.16.0/
 ```
 
-Replace `0.15.3` with the version you actually downloaded. Then invoke the
+Replace `0.16.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -940,10 +946,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.15.3
+  --candidate .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.16.0
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -961,8 +967,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.15.3/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.15.3/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.16.0/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -981,9 +987,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.15.3.zip
+  --output .local/dist/trip-explorer-workflow-0.16.0.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.15.3.zip
+  --verify .local/dist/trip-explorer-workflow-0.16.0.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -995,8 +1001,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.15.3/`, then give the extracted
-`trip-explorer-workflow-0.15.3/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.16.0/`, then give the extracted
+`trip-explorer-workflow-0.16.0/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
@@ -1065,13 +1071,17 @@ answer remains in the result file. A matching final receipt determines success
 or failure; missing or mismatched completion evidence is **unknown**, never
 permission to retry.
 
-cmux launches pass the exact workspace to the runner. After saving the receipt,
-the runner attempts one local completion notice in that workspace. Direct
-invocations can opt in with `--notify-workspace workspace:7` (use the actual
-workspace ref or UUID). A `.notice.json` companion records submitted,
-unavailable, or ambiguous delivery. Notification failure does not change the
-role outcome and is not automatically retried. This notice does not wake a
-manager agent or declare the workflow complete.
+Managed roles leave their panes and scrollback visible without sending TRIP
+completion notifications. The manager waits for results and receipts, keeps
+routine progress in the sidebar, and uses the host's existing alert for a
+decision, unresolved blocker or final outcome. Host and provider alerts
+depend on the local integration. Verify them before rollout.
+
+Standalone runner calls may explicitly request one notification after the
+receipt is saved with `--notify-workspace workspace:7` (replace the example
+with the exact workspace reference or UUID). The `.notice.json` companion
+records the attempt. A notice cannot wake a manager or change the outcome.
+Ambiguous delivery is never automatically retried.
 
 Observer launches require an exact `workspace:N` reference or canonical UUID
 before delivering any role command, using the same validation as the runner.
@@ -1189,7 +1199,7 @@ fresh and retained sessions, read-only tool restrictions, live output forwarding
 clean result capture, completion failures, cmux resume delivery, installed state
 validation, partial-install rejection, and non-destructive upgrade staging.
 Maintenance coverage includes CLI identity drift, alternate skill roots,
-three-way preview preservation/conflicts/drift, receipt-bound notices, durable
+three-way preview preservation/conflicts/drift, quiet role launches, standalone notices, durable
 activity, cumulative usage accounting, evidence freshness/coverage, and offline
 bundle extraction followed by a complete installation.
 

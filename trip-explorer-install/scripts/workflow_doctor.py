@@ -18,7 +18,7 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from role_config import BUILTIN_CLIS, is_antigravity
+from role_config import BUILTIN_CLIS, compare_profile, is_antigravity, validate_role_configuration
 from validate_installed import check_item, inspect_installation
 
 
@@ -85,7 +85,7 @@ def cli_version(executable: str, project: Path) -> str:
         if process.wait(timeout=remaining) != 0:
             raise ValueError("version check failed")
         value = output.decode("utf-8", errors="strict").strip()
-        match = re.fullmatch(r"(?:(?:codex(?:-cli)?|Claude Code)\s+)?v?([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?)(?:\s+\(Claude Code\))?", value)
+        match = re.fullmatch(r"(?:(?:codex(?:-cli)?|Claude Code|agy(?: version)?|Antigravity(?: CLI)?)\s+)?v?([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?)(?:\s+\(Claude Code\))?", value)
         if not match:
             raise ValueError("unrecognized version output")
         return match.group(1)
@@ -115,8 +115,52 @@ def unresolved_alias(recorded: str, current: str) -> bool:
         return False
 
 
-def diagnose(project: Path) -> dict[str, Any]:
-    installation, documents = inspect_installation(project)
+def observe_runtime(
+    project: Path, adapter_id: str, adapter: dict[str, Any], *, external: bool = False,
+) -> dict[str, Any]:
+    """Collect identity once per adapter, without invoking native or custom runtimes."""
+    kind = adapter.get("kind")
+    runtime: dict[str, Any] = {"adapter": adapter_id, "kind": kind, "adapter_sha256": adapter_fingerprint(adapter)}
+    if kind == "native-agent":
+        runtime["status"] = "host-managed"
+    elif kind == "custom-cli":
+        runtime["status"] = "unverified"
+    elif kind != "builtin-cli" or adapter.get("builtin") not in BUILTIN_CLIS:
+        runtime["status"] = "invalid"
+    else:
+        try:
+            executable = adapter.get("executable")
+            if not isinstance(executable, str):
+                raise ValueError("missing executable")
+            resolved = resolve_executable(executable, project, builtin=adapter["builtin"])
+            if external and Path(resolved).is_relative_to(project.resolve(strict=True)):
+                raise ValueError("global CLI must be outside the checkout")
+            runtime["cli_executable"] = resolved
+            runtime["cli_version"] = cli_version(resolved, project.resolve(strict=True))
+            runtime["status"] = "verified"
+        except (OSError, ValueError, RuntimeError):
+            runtime["status"] = "unavailable"
+    return runtime
+
+
+def diagnose(project: Path, global_state: Path | None = None) -> dict[str, Any]:
+    if global_state is None:
+        installation, documents = inspect_installation(project)
+    else:
+        from global_state import load_global_state
+
+        installation = {"version": None, "skills_root": None, "global_state": str(global_state), "checks": []}
+        try:
+            documents = load_global_state(project, global_state)
+            errors = validate_role_configuration(documents["config"], documents["adapters"], documents["preflight"])
+            installation["role_errors"] = errors
+            for error in errors:
+                installation["checks"].append(check_item("configuration.role", "error", error,
+                                                        "Correct global configuration and repeat affected profile preflight."))
+        except (OSError, ValueError, RuntimeError) as error:
+            documents = {}
+            installation["checks"].append(check_item("configuration.global", "error", str(error),
+                                                    "Check --global-state, its three JSON files and project preferences."))
     checks = list(installation["checks"])
     report: dict[str, Any] = {
         "schema_version": 1,
@@ -125,87 +169,78 @@ def diagnose(project: Path) -> dict[str, Any]:
         "installation": {key: value for key, value in installation.items() if key != "checks"},
         "checks": checks,
         "runtimes": [],
+        "profiles": [],
+        "sources": documents.get("sources", {}),
     }
-    adapter_document = documents.get("adapters", {})
-    adapters = adapter_document.get("adapters", {})
     config = documents.get("config", {})
+    for setting, source in report["sources"].items():
+        value = ""
+        if "." in setting and source != "unset":
+            section, key = setting.split(".")
+            value = f"={config[section][key]}"
+        checks.append(check_item("configuration.source", "info", f"{setting}{value} ({source})"))
     profiles = config.get("profiles", {})
     roles = config.get("roles", {})
+    adapters = documents.get("adapters", {}).get("adapters", {})
     receipts = documents.get("preflight", {}).get("receipts", [])
-    profiles = profiles if isinstance(profiles, dict) else {}
-    roles = roles if isinstance(roles, dict) else {}
-    receipts = receipts if isinstance(receipts, list) else []
-    used_profiles = {value.get("profile") for value in roles.values() if isinstance(value, dict) and isinstance(value.get("profile"), str)}
-    used_adapters = {profiles[profile].get("adapter") for profile in used_profiles if isinstance(profiles.get(profile), dict) and isinstance(profiles[profile].get("adapter"), str)}
-    if isinstance(adapters, dict):
-        for adapter_id in sorted(used_adapters):
-            adapter = adapters.get(adapter_id)
-            if not isinstance(adapter, dict):
-                continue
-            kind = adapter.get("kind")
-            runtime: dict[str, Any] = {"adapter": adapter_id, "kind": kind if kind in ("native-agent", "builtin-cli", "custom-cli") else "invalid", "adapter_sha256": adapter_fingerprint(adapter)}
+    if not isinstance(receipts, list):
+        receipts = []
+    used = set()
+    if isinstance(roles, dict):
+        used = {role["profile"] for role in roles.values()
+                if isinstance(role, dict) and isinstance(role.get("profile"), str)}
+    observed: dict[str, dict[str, Any]] = {}
+    for profile_id in sorted(used):
+        profile = profiles.get(profile_id) if isinstance(profiles, dict) else None
+        if not isinstance(profile, dict) or not isinstance(profile.get("adapter"), str):
+            continue
+        adapter_id = profile["adapter"]
+        adapter = adapters.get(adapter_id) if isinstance(adapters, dict) else None
+        if not isinstance(adapter, dict):
+            continue
+        if adapter_id not in observed:
+            runtime = observe_runtime(project, adapter_id, adapter, external=global_state is not None)
+            observed[adapter_id] = runtime
             report["runtimes"].append(runtime)
-            relevant = [
-                receipt for receipt in receipts if isinstance(receipt, dict)
-                and receipt.get("adapter") == adapter_id and receipt.get("result") == "pass"
-                and isinstance(receipt.get("profile_ids"), list)
-                and any(profile in used_profiles for profile in receipt["profile_ids"] if isinstance(profile, str))
-            ]
-            if kind in ("native-agent", "custom-cli") and any(
-                isinstance(receipt.get("adapter_sha256"), str) and receipt["adapter_sha256"]
-                and receipt["adapter_sha256"] != runtime["adapter_sha256"] for receipt in relevant
-            ):
-                checks.append(check_item("runtime.adapter_drift", "error", f"{adapter_id}: adapter differs from recorded preflight fingerprint.", "Review the adapter change and repeat affected profile preflight before use."))
-            if adapter.get("kind") == "native-agent":
-                runtime["status"] = "host-managed"
-                checks.append(check_item("runtime.native", "info", f"{adapter_id}: native-agent runtime is supplied by the host.", "Verify native runtime identity through the host when repeating preflight."))
-                continue
-            if adapter.get("kind") == "custom-cli":
-                runtime["status"] = "unverified"
-                checks.append(check_item("runtime.custom", "warning", f"{adapter_id}: custom CLI runtime identity is unverified; no arbitrary version command was executed.", "Review the adapter and perform its documented safe identity check during affected profile preflight."))
-                continue
-            if adapter.get("kind") != "builtin-cli" or adapter.get("builtin") not in BUILTIN_CLIS:
-                runtime["status"] = "invalid"
-                continue
-            executable = adapter.get("executable")
-            if not isinstance(executable, str):
-                runtime["status"] = "unavailable"
-                continue
-            try:
-                resolved = resolve_executable(executable, project.resolve(strict=True), builtin=adapter["builtin"])
-                runtime["cli_executable"] = resolved
-                runtime["cli_version"] = cli_version(resolved, project.resolve(strict=True))
-            except (OSError, ValueError, RuntimeError):
-                runtime["status"] = "unavailable"
-                checks.append(check_item("runtime.unavailable", "error", f"{adapter_id}: executable or bounded --version check is unavailable.", "Check the configured executable and PATH, then repeat affected profile preflight. Raw command output is intentionally omitted."))
-                continue
-            runtime["status"] = "verified"
-            missing: set[str] = set()
-            mismatched: set[str] = set()
-            alias_evidence = False
-            for field in ("cli_executable", "cli_version", "adapter_sha256"):
-                if not relevant or any(not isinstance(receipt.get(field), str) or not receipt[field] for receipt in relevant):
-                    missing.add(field)
-                for receipt in relevant:
-                    recorded = receipt.get(field)
-                    if isinstance(recorded, str) and recorded and recorded != runtime[field]:
-                        if field == "cli_executable" and unresolved_alias(recorded, runtime[field]):
-                            alias_evidence = True
-                        else:
-                            mismatched.add(field)
-            if mismatched:
-                runtime["status"] = "drifted"
-                checks.append(check_item("runtime.drift", "error", f"{adapter_id}: runtime differs from recorded preflight evidence ({', '.join(sorted(mismatched))}).", "Review the changed runtime/adapter and repeat affected profile preflight before use; do not substitute models or authority."))
-            if missing:
-                if not mismatched:
-                    runtime["status"] = "unverified"
-                checks.append(check_item("runtime.evidence_missing", "warning", f"{adapter_id}: preflight identity evidence is missing ({', '.join(sorted(missing))}).", "Repeat affected profile preflight and record cli_executable, cli_version, and adapter_sha256. A version check alone does not qualify model, authority, or session behavior."))
-            if alias_evidence:
-                if not mismatched:
-                    runtime["status"] = "unverified"
-                checks.append(check_item("runtime.evidence_alias", "warning", f"{adapter_id}: recorded cli_executable is a noncanonical alias of the current executable; its historical target is unverified.", "Record the chosen executable's absolute realpath at the next affected profile preflight. Resolving today's alias cannot establish the executable used by the earlier preflight."))
-            if not missing and not mismatched and not alias_evidence:
-                checks.append(check_item("runtime.matches", "pass", f"{adapter_id}: executable, CLI version, and adapter match recorded preflight identity.", ""))
+            if runtime["status"] == "unavailable":
+                checks.append(check_item("runtime.unavailable", "error",
+                                         f"{adapter_id}: executable or bounded --version check is unavailable.",
+                                         "Check executable and PATH, then repeat affected profile preflight."))
+            elif runtime["kind"] == "native-agent":
+                checks.append(check_item("runtime.native", "info", f"{adapter_id}: host-managed native runtime.",
+                                         "Verify runtime identity and continuity manually through the host."))
+            elif runtime["kind"] == "custom-cli":
+                checks.append(check_item("runtime.custom", "warning", f"{adapter_id}: custom CLI identity is unverified.",
+                                         "Perform its documented manual identity check."))
+        runtime = observed[adapter_id]
+        result = compare_profile(profile_id, profile, adapter, runtime, receipts, strict=global_state is not None)
+        report["profiles"].append(result)
+        label = f"{profile_id} ({adapter_id})"
+        if "cli_executable" in result["drift"] and global_state is None:
+            current = runtime["cli_executable"]
+            changed = [p.get("cli_executable") for p in receipts if isinstance(p, dict)
+                       and isinstance(p.get("profile_ids"), list) and profile_id in p["profile_ids"]
+                       and p.get("cli_executable") != current]
+            if changed and all(isinstance(path, str) and unresolved_alias(path, current) for path in changed):
+                result["drift"].remove("cli_executable")
+                if not result["drift"]:
+                    result["status"] = "unverified"
+                checks.append(check_item("runtime.evidence_alias", "warning",
+                                         f"{label}: noncanonical cli_executable has an unknown historical target.",
+                                         "Record the absolute realpath at the next preflight."))
+        if result["drift"]:
+            runtime["status"] = "drifted"
+            checks.append(check_item("runtime.drift", "error",
+                                     f"{label}: preflight mismatch ({', '.join(result['drift'])}).",
+                                     "Review the change and repeat affected profile preflight before use."))
+        if result["missing"]:
+            checks.append(check_item("runtime.evidence_missing", "warning" if global_state is None else "error",
+                                     f"{label}: preflight identity evidence is missing ({', '.join(result['missing'])}).",
+                                     "Repeat affected profile preflight and record the missing evidence."))
+        if result["status"] == "unverified" and runtime["status"] == "verified":
+            runtime["status"] = "unverified"
+        if result["status"] == "matches":
+            checks.append(check_item("runtime.matches", "pass", f"{label}: recorded profile and CLI identity match."))
     report["status"] = "error" if any(item["severity"] == "error" for item in checks) else "unverified" if any(item["severity"] == "warning" for item in checks) else "healthy"
     return report
 
@@ -213,9 +248,10 @@ def diagnose(project: Path) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path)
+    parser.add_argument("--global-state", type=Path, help="Explicit trusted external state directory")
     parser.add_argument("--json", action="store_true", help="Print machine-readable diagnostics")
     args = parser.parse_args()
-    report = diagnose(args.project)
+    report = diagnose(args.project, args.global_state)
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:

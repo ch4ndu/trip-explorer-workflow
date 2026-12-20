@@ -5,9 +5,10 @@ Do not activate it merely because the work feels unfamiliar.
 
 ## Bounded scope census
 
-Before launch, the manager reads the repository router and its one routed task
-guide, runs at most four targeted searches, and opens at most six relevant
-source files. Identify the production modules, source sets/platforms, owner
+Before launch, read the repository router and its one routed task guide
+when present. In global mode without them, use
+[project discovery](maintenance.md#global-setup-and-discovery). Keep the
+same limits of at most four targeted searches and six relevant source files. Identify the production modules, source sets/platforms, owner
 symbols, expected production edit set, and focused verification commands.
 
 Use explicit project trigger adaptations where documented. Otherwise, launch

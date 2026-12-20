@@ -278,3 +278,23 @@ current applicable evidence. Preserve device and external authorization.
 Record elapsed time to a trustworthy outcome, invalid results and promotion
 rework. Compare similar risks, artifact types and review effort; stop or amend
 the pilot if artifact attribution, restoration or promotion quality degrades.
+
+## Optional compile pilot
+
+The default above stands unless the user explicitly selects the pilot and
+project policy allows it. Keep every mandated check. Before review still
+compile shared interfaces, dependency changes and unresolved integration
+risks. For other expensive compiles, the manager can defer to the stable
+post-approval matrix. Record the reason, exact check, inputs and invalidation
+conditions in the handoff. Keep focused behavior checks. Stop deferring on
+a required evidence gap or compile-only rejection caused by deferral. Run
+the complete applicable matrix after approval. Reuse only current evidence
+and route any code repair through retained review within the remaining budget
+before fresh verification.
+
+Use existing reports to evaluate ten comparable eligible tasks by project
+and scope. Count tasks separately from report directories. Record permission
+pauses, hand-written helpers, time to substantive review excluding user wait,
+repeated build minutes, repeated-property findings, compile-only rejections
+and fresh final findings. Report missing observations. Do not infer savings
+or expand the pilot automatically.

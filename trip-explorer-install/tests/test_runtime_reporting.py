@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from run_report import RUNNER_STAGING, RuntimeStatus, aggregate, atomic_json, claude_usage, read_runs, status_path, timestamp
+import run_report
 import test_package as fixtures
 
 
@@ -33,6 +34,37 @@ class RuntimeReportingTest(unittest.TestCase):
         atomic_json(path, record)
         status.publish()
         return path, record
+
+    def test_targeted_attempt_binds_caller_uuid_and_result_without_history(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            project = root / "project"
+            args, env, result, receipt = fixtures.PackageTest().runner_fixture(root, "claude", "final('FINAL')\n")
+            subprocess.run([sys.executable, *args, "--invocation-id", SESSION], env=env,
+                           capture_output=True, check=True, timeout=10)
+            record = json.loads(receipt.read_text())
+            self.assertEqual(record["invocation_id"], SESSION)
+            expected = {key: record[key] for key in run_report.PROFILE_FIELDS + run_report.ATTEMPT_FIELDS}
+            source = receipt.with_name("expected.json")
+            source.write_text(json.dumps([expected]))
+            with patch.object(run_report, "runtime_records", side_effect=AssertionError):
+                attempts = run_report.load_expectations(project, source)
+                # Hold back publication while the foreground manager wait is interrupted.
+                pending = receipt.rename(receipt.with_name("pending.json"))
+                argv = ["run_report.py", "--project", str(project), "--expect", str(source), "--wait-seconds", "30"]
+                with patch.object(sys, "argv", argv), patch.object(run_report.time, "sleep", side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        run_report.main()
+                self.assertFalse(receipt.exists())
+                pending.rename(receipt)
+                self.assertEqual(run_report.wait_for_attempts(attempts, 0)[0]["exit_code"], 0)
+                status_path(receipt).unlink()
+                self.assertEqual(run_report.inspect_attempt(expected)["exit_code"], 0)
+                stale = dict(expected, invocation_id="22222222-2222-4222-8222-222222222222")
+                self.assertEqual(run_report.inspect_attempt(stale)["exit_code"], 2)
+                result.write_text("changed")
+                row = run_report.inspect_attempt(expected)
+                self.assertEqual((row["exit_code"], row["artifact"]), (2, "invalid"))
 
     def test_activity_is_durable_before_final_and_contains_no_tool_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -267,6 +299,8 @@ class RuntimeReportingTest(unittest.TestCase):
                     self.assertEqual(json.loads(receipt.read_text())["status"], "completed")
                     self.assertEqual(result.read_text(), "FINAL")
                     self.assertIn("notification unavailable", run.stderr)
+                    notice = json.loads(receipt.with_name(receipt.name + ".notice.json").read_text())
+                    self.assertEqual((notice["workspace"], notice["active"]), (workspace, False))
                 else:
                     self.assertNotEqual(run.returncode, 0)
                     self.assertFalse((root / "args.json").exists())

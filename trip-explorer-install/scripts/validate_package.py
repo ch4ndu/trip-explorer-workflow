@@ -30,7 +30,8 @@ REQUIRED = (
     "assets/templates/trip-explorer-workflow/assets/report.html",
 )
 REQUIRED_RUNTIME = {"cmux_observer.py", "cmux_role_runner.py", "runtime_storage.py", "agy_cli.py", "claude_console.py", "role_config.py",
-                    "validate_installed.py", "workflow_doctor.py", "upgrade_preview.py", "run_report.py", "check_evidence.py"}
+                    "validate_installed.py", "workflow_doctor.py", "upgrade_preview.py", "run_report.py", "check_evidence.py",
+                    "candidate.py", "global_state.py", "project_context.py", "qualify.py"}
 
 
 def frontmatter(path: Path) -> tuple[str, str]:

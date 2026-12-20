@@ -1,3 +1,18 @@
+# 0.16.0
+
+- Run with explicitly selected global profiles and qualified adapters in
+  projects without a local installation or agent guide. Discover project
+  guidance and verification commands, and recheck saved source hints.
+- Freeze scoped changes for review and compare them before reusing evidence.
+  Match role results to their invocation IDs, receipt paths and artifact
+  hashes, including after an interrupted wait.
+- Check provider identity, authority and session continuity. Preview
+  qualification offline and run supported live probes only with approval.
+- Keep managed cmux roles quiet. The manager handles decisions, blockers
+  and final outcomes through the host. Standalone runners retain opt-in
+  completion notices.
+- Clarify review inputs, compile deferral, verification timing and recovery.
+
 # 0.15.3
 
 - Prepare ignored task storage on first use. Reuse existing exclusions or add

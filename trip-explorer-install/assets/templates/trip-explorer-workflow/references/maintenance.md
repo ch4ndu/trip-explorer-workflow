@@ -95,10 +95,12 @@ provider usage. They do not archive raw events, prompts, tool arguments, tool
 outputs, or private reasoning. Existing results remain separate artifacts.
 AGY, Codex and custom adapters report unsupported usage as unknown.
 
-cmux launches send one completion notice to the exact launch workspace after
-saving the receipt. Direct runner calls may opt in with `--notify-workspace`.
-The `.notice.json` companion records the attempt; ambiguous delivery is never
-automatically retried. Notices do not wake agents or grant completion authority.
+Managed roles report to the active manager through their results and
+receipts. Follow the [manager notification policy](cmux-recovery.md#manager-notifications).
+Only a standalone runner caller outside the workflow may explicitly request
+a notice with `--notify-workspace`. Its `.notice.json` records one attempt
+after receipt publication. Never retry an ambiguous notice. Old notices are
+historical records and do not wake the manager or authorize work.
 
 Claude cost and per-model usage may describe the whole retained session. Use
 one cumulative snapshot per session rather than adding every invocation's
@@ -113,3 +115,127 @@ their combined count for existing consumers.
 Nested/parallel role durations do not equal total workflow elapsed time. Keep
 exclusive workflow phases, manual timing, and acceptance decisions in the
 manager's existing ledger.
+
+## Global setup and discovery
+
+Select this mode explicitly from a trusted user skill. Set `BIN` to that
+workflow's absolute `bin` directory. Set `STATE` to a trusted absolute
+directory outside every target checkout, with regular, non-symlink
+`config.json`, `adapters.json` and `preflight.json`. Use the profile,
+adapter, preference and evidence contracts in the sibling
+[init skill](../../trip-explorer-init/SKILL.md#invocation-preflight) at
+machine setup. Skip project adaptation and installation. Confirm the selected
+profiles, proof and trusted CLI paths before use. Changing an adapter, even
+to normalize an old custom installation, requires matching proof. Never
+rewrite a fingerprint to make old evidence match.
+
+Run from the active Git root. Use these tools from the same distribution.
+
+```sh
+python3 "$BIN/workflow_doctor.py" --project "$PWD" --global-state "$STATE" --json
+python3 "$BIN/project_context.py" --project "$PWD"
+```
+
+Record setting origins. Only `reports.format`, `testing.coverage` and
+`observability.cmux` may come from the project's optional
+`.agents/trip-explorer/config.json`. Project role pins, proof and adapter
+paths cannot select a global provider. Pass `--global-state "$STATE"`
+to the runner and observer launch. Omission selects project mode. Use the
+trusted bin directory for all other command examples, including first-use
+storage. Do not use project installation checks or upgrade on global state.
+Without Python, inspect these sources and evidence manually under the same
+selection rules. Never run a role without sufficient proof and permission.
+
+On each task look for current root and scoped instructions, README, manifests,
+build files, scripts and CI. Inspect relevant code, direct callers and tests.
+Record paths, applicable checks, permissions and uncertainties. Check commands
+against their definitions before use. A checkout without agent instructions
+needs no questionnaire or generated files. A missing applicable verification
+matrix still blocks verified completion. Ask only about consequential gaps.
+
+The optional discovery helper lists common root files. It does not cover
+every build system or nested guide. Only after authorized storage preparation,
+`--refresh` may save up to 32 positive source pointers and hashes in the
+ignored worktree-local `.local/trip-explorer/project-context.json` outside
+task records. It never prepares exclusions. Missing, malformed or unsafe
+hints do not block discovery. Recheck additions, removals and changes even
+when a match is reported. Never cache instructions, runnable commands, grants,
+provider state or the absence of a file. Current evidence and user instructions
+take precedence.
+
+## Review inputs
+
+Before writing, declare literal root-relative file lists in a private scope
+JSON object with `owned`, `shared`, `protected` and `reviewable`. Only the
+last list authorizes inclusion of text from HEAD, index and worktree, including
+removed lines and new files. Name both sides of a rename. Exclude sensitive
+content. Use prepared task storage, a committed HEAD and a fresh packet ID.
+
+```sh
+python3 "$BIN/candidate.py" --project . --context-id "$task" --packet entry freeze --scope "$scope"
+python3 "$BIN/candidate.py" --project . --context-id "$task" --packet entry compare --phase handoff --sha256 "$entry_digest"
+```
+
+Keep the returned digest in the report. At handoff inspect owned changes and
+unrelated path/status drift. Stop on changed base, shared or protected inputs.
+Freeze again with a new ID for review. Check that the reviewer can read
+`manifest.json` and `changes.patch` and identify any omitted prerequisites.
+A hash alone cannot establish behavior. Compare the new digest with
+`--phase frozen` before reusing evidence. A changed scoped input requires
+reassessment. Preserve unassigned work.
+
+## Exact role results
+
+Before dispatch, reserve a new canonical UUID and fresh absolute result and
+completion paths per CLI attempt. Record these, the expected profile and
+any requested resume ID. Pass the UUID via `--invocation-id` to the runner
+or observer launch. An echoed ID alone establishes no delivery. Use matching
+helper versions. Native calls stay in the host and report.
+
+Write an ignored JSON array in the task directory before launching. Each
+object contains `project` (absolute root), `invocation_id`, `role`, `profile`,
+`provider`, `adapter`, `model`, `reasoning_effort`, `service_tier`, `authority`,
+`session`, `resume_session`, `completion_file` and `result_file`. Use JSON null
+for unset effort, tier or resume. Hash the file and keep the digest in the
+report. Verify it before waiting and on resume.
+
+```sh
+python3 "$BIN/run_report.py" --project . --expect "$expect" --wait-seconds 600 --format json
+```
+
+One foreground wait covers all named operations. Zero seconds checks once.
+Exit 0 means all executions verified, 1 confirms failure and 2 indicates
+uncertainty and takes precedence. Check identity, delivery, runner outcome
+and artifact separately. A collision may preserve a private staging result
+without success. Timeout and interruption leave providers running. Reconcile
+the original attempts and their digests once in the report before advancing.
+No result authorizes retries or establishes reviewer approval.
+
+## Optional provider qualification
+
+Global dispatch requires exact evidence, including `continuity: true` and
+`capability` equal to `read-only` or `read-write` for the selected authority.
+Require actual nonce, tool and session evidence before recording these fields.
+Retained roles must recall a hidden value in the exact original session.
+Fresh roles must start a distinct session without it. Verify the executable,
+version, adapter fingerprint and model evidence for each profile. Unknown
+continuity, a mismatched runtime or an unverified execution context requires
+manual resolution before use. Do not copy old proof into a changed profile.
+
+Use this offline quota preview for explicitly selected profiles.
+
+```sh
+python3 "$BIN/qualify.py" --state "$STATE" --profile "$profile_id"
+```
+
+Repeat `--profile` as needed. Only after specific authorization for the
+selected live calls, add both `--authorize-live` and `--output` with a new
+absolute evidence path beneath the trusted state directory. Each distinct
+missing or drifted profile may use two provider turns. The helper checks
+runtime versions and uses disposable workspaces. Review its separate results
+and reconcile matching receipts manually. It never activates profiles.
+
+Automation supports Codex writers and Claude profiles with exact model and
+tool metadata. Use manual preflight for aliases without exact evidence,
+read-only Codex, AGY, native or custom profiles, and unsupported contexts.
+Do not substitute roles or infer permission from a preview or a failed probe.

@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import datetime as dt
+import hashlib
 import json
 import math
 import os
@@ -13,6 +15,7 @@ import stat
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 from collections import defaultdict
 from contextlib import suppress
@@ -22,6 +25,7 @@ sys.dont_write_bytecode = True
 
 STATUS_SUFFIX = ".status.json"
 RUNNER_STAGING = ".runner-staging"
+RESERVED_ROOT_NAMES = (RUNNER_STAGING, "project-context.json")
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 MODEL_TOKEN_FIELDS = dict(zip(TOKEN_FIELDS, ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")))
 TOOLS = {"Read", "Grep", "Glob", "Bash", "Edit", "Write", "Agent", "Task", "WebFetch", "WebSearch", "NotebookEdit", "ToolSearch"}
@@ -87,6 +91,12 @@ def atomic_json(path: Path, value: dict, *, exclusive: bool = False) -> None:
             temporary.unlink()
 
 
+def canonical_uuid(value: str) -> str:
+    if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+        raise ValueError("expected a canonical UUID")
+    return value
+
+
 def status_path(completion: Path) -> Path:
     return completion.with_name(completion.name + STATUS_SUFFIX)
 
@@ -95,18 +105,19 @@ def runtime_records(root: Path):
     for directory, children, files in os.walk(root):
         current = Path(directory)
         if current == root:
-            children[:] = [name for name in children if name.casefold() != RUNNER_STAGING]
-            files = [name for name in files if name.casefold() != RUNNER_STAGING]
+            children[:] = [name for name in children if name.casefold() not in RESERVED_ROOT_NAMES]
+            files = [name for name in files if name.casefold() not in RESERVED_ROOT_NAMES]
         for name in files:
             yield current / name
 
 
 class RuntimeStatus:
-    def __init__(self, completion: Path, identity: dict, *, structured_tools: bool):
+    def __init__(self, completion: Path, identity: dict, *, structured_tools: bool, invocation_id: str | None = None):
         self.path = status_path(completion)
         self.started_clock = time.monotonic()
         self.value = {
-            "schema_version": 1, "record_type": "trip-role-status", "invocation_id": str(uuid.uuid4()), **identity,
+            "schema_version": 1, "record_type": "trip-role-status", **identity,
+            "invocation_id": str(uuid.uuid4()) if invocation_id is None else canonical_uuid(invocation_id),
             "started_at": dt.datetime.now(dt.timezone.utc).isoformat(),
             "state": "started", "first_activity_at": None, "last_activity_at": None,
             "first_activity_seconds": None, "last_activity_seconds": None,
@@ -169,7 +180,7 @@ def read_json(path: Path) -> dict | None:
             return None
         value = json.loads(path.read_text(encoding="utf-8"))
         return value if isinstance(value, dict) else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -378,18 +389,312 @@ def aggregate(runs: list[dict]) -> dict:
             "explorer_value": "Not inferred from runtime telemetry; record accepted findings and avoided work in the workflow ledger."}
 
 
+PROFILE_FIELDS = ("profile", "provider", "adapter", "model", "reasoning_effort", "service_tier", "authority", "session")
+ATTEMPT_FIELDS = ("project", "role", "invocation_id", "completion_file", "result_file", "resume_session")
+DELIVERY_FIELDS = ("started_at", "ended_at", "delivery_state", "dispatched_at", "provider_exited_at",
+                   "provider_exit_code", "status_persistence")
+
+
+def unique_object(pairs: list[tuple]) -> dict:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return value
+
+
+def read_evidence(path: Path, *, artifact: bool = False):
+    """Open each component without following links, including during a rename."""
+    descriptor = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        before = os.stat(path.name, dir_fd=descriptor, follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise ValueError("expected an unshared regular file")
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
+        with os.fdopen(fd, "rb") as stream:
+            if not os.path.samestat(before, os.fstat(fd)):
+                raise ValueError("file replaced during open")
+            if artifact:
+                digest = hashlib.sha256()
+                decoder = codecs.getincrementaldecoder("utf-8")()
+                nonempty = False
+                for chunk in iter(lambda: stream.read(128 * 1024), b""):
+                    digest.update(chunk)
+                    nonempty |= bool(decoder.decode(chunk).strip())
+                nonempty |= bool(decoder.decode(b"", final=True).strip())
+                value = digest.hexdigest(), nonempty
+            else:
+                data = stream.read(1024 * 1024 + 1)
+                if len(data) > 1024 * 1024:
+                    raise ValueError("oversized evidence")
+                try:
+                    value = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object,
+                                       parse_constant=int)
+                except RecursionError as error:
+                    raise ValueError("excessive JSON nesting") from error
+            after = path.lstat()
+            if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
+                raise ValueError("file changed while reading")
+            return value
+    finally:
+        os.close(descriptor)
+
+
+def staged_result(item: dict) -> Path:
+    root = Path(item["project"]) / ".local/trip-explorer"
+    return root / RUNNER_STAGING / item["invocation_id"] / Path(item["result_file"]).relative_to(root)
+
+
+def load_expectations(project: Path, source: Path) -> list[dict]:
+    """Read a nonempty JSON array of runner facts, with optional resume_session."""
+    from runtime_storage import reject_tracked, unignored
+
+    root = project / ".local/trip-explorer"
+    paths = set()
+    evidence = []
+
+    def reserve(path: Path) -> None:
+        if (root not in path.parents or ".." in path.parts
+                or path.relative_to(root).parts[0].casefold() in RESERVED_ROOT_NAMES):
+            raise ValueError("expected an ordinary task path under .local/trip-explorer")
+        key = Path(unicodedata.normalize("NFD", str(path)).casefold())
+        if key in paths or any(key in other.parents or other in key.parents for other in paths):
+            raise ValueError("overlapping task paths")
+        paths.add(key)
+
+    source = source.absolute()
+    reserve(source)
+    reject_tracked(project)
+    if unignored(project, [source.relative_to(project).as_posix()]):
+        raise ValueError("expectations must be ignored by Git")
+    attempts = read_evidence(source)
+    if not isinstance(attempts, list) or not attempts:
+        raise ValueError("expected a nonempty array")
+    seen = set()
+    for item in attempts:
+        if not isinstance(item, dict):
+            raise ValueError("expected an attempt object")
+        item.setdefault("resume_session", None)
+        if set(item) != set(ATTEMPT_FIELDS + PROFILE_FIELDS) or item["project"] != str(project):
+            raise ValueError("invalid attempt fields or project")
+        for field, value in item.items():
+            if value is None and field in ("resume_session", "reasoning_effort", "service_tier"):
+                continue
+            if not isinstance(value, str) or not value.strip() or value != value.strip() or "\0" in value:
+                raise ValueError("invalid attempt field")
+        invocation = canonical_uuid(item["invocation_id"])
+        if invocation in seen:
+            raise ValueError("duplicate invocation")
+        seen.add(invocation)
+        if item["session"] not in ("fresh", "retained"):
+            raise ValueError("invalid session mode")
+        if item["resume_session"] is not None:
+            canonical_uuid(item["resume_session"])
+            if item["session"] != "retained":
+                raise ValueError("only retained roles may resume")
+        for field in ("completion_file", "result_file"):
+            path = Path(item[field])
+            if str(path) != item[field]:
+                raise ValueError("expected a canonical absolute path")
+            reserve(path)
+            evidence.append(path)
+        status = status_path(Path(item["completion_file"]))
+        reserve(status)
+        evidence.extend((status, staged_result(item)))
+    if unignored(project, [path.relative_to(project).as_posix() for path in evidence]):
+        raise ValueError("all attempt evidence paths must be ignored by Git")
+    return attempts
+
+
+def matches(record, kind: str, facts: dict) -> bool:
+    return (isinstance(record, dict) and type(record.get("schema_version")) is int
+            and record["schema_version"] == 1 and record.get("record_type") == "trip-role-" + kind
+            and all(key in record and type(record[key]) is type(value) and record[key] == value
+                    for key, value in facts.items()))
+
+
+def session_matches(receipt: dict, expected: dict) -> bool:
+    resume = expected["resume_session"]
+    native = receipt["native_session_id"]
+    requested = receipt["requested_session_id"]
+    if receipt["resumed"] is not bool(resume):
+        return False
+    if requested is not None:
+        canonical_uuid(requested)
+    if native is not None:
+        canonical_uuid(native)
+        if requested and requested != native:
+            return False
+    if receipt["delivery_state"] == "pre-dispatch-failed" and native is not None:
+        return False
+    if resume and requested != resume:
+        return False
+    return receipt["status"] == "failed" or expected["session"] == "fresh" or native is not None
+
+
+def delivery_matches(receipt: dict) -> bool:
+    code = receipt["provider_exit_code"]
+    runner = receipt["exit_code"]
+    if not timestamp(receipt["started_at"]) or not timestamp(receipt["ended_at"]):
+        return False
+    if receipt["delivery_state"] == "pre-dispatch-failed":
+        return (runner == 1 and receipt["dispatched_at"] is None
+                and receipt["provider_exited_at"] is None and code is None)
+    return (receipt["delivery_state"] == "exited" and type(code) is int
+            and bool(timestamp(receipt["dispatched_at"])) and bool(timestamp(receipt["provider_exited_at"]))
+            and (runner == code if code else runner in (0, 1)))
+
+
+def verify_artifact(receipt: dict, item: dict) -> str:
+    result = Path(item["result_file"])
+    failed = receipt["status"] == "failed"
+    if receipt["result_collision"] is True and failed:
+        result = staged_result(item)
+    elif receipt["result_collision"] is not False:
+        raise ValueError("invalid collision")
+    elif failed and receipt["result_artifact"] is None and receipt["result_sha256"] is None:
+        return "none"
+    if receipt["delivery_state"] != "exited" or receipt["result_artifact"] != str(result):
+        raise ValueError("unexpected artifact path")
+    digest, nonempty = read_evidence(result, artifact=True)
+    if digest != receipt["result_sha256"] or (not failed and not nonempty):
+        raise ValueError("invalid result")
+    return "verified-staging" if receipt["result_collision"] else "verified"
+
+
+def inspect_attempt(item: dict) -> dict:
+    """Report independent evidence. Only a complete, consistent row can return 0 or 1."""
+    path = Path(item["completion_file"])
+    row = dict(item, receipt_identity="unknown", delivery_state="unknown", status="unknown",
+               artifact="unknown", status_file_state="unknown", exit_code=2)
+    try:
+        try:
+            receipt = read_evidence(path)
+        except FileNotFoundError:
+            row["receipt_identity"] = "missing"
+            try:
+                status = read_evidence(status_path(path))
+            except FileNotFoundError:
+                row["status_file_state"] = "missing"
+            else:
+                facts = {key: item[key] for key in ATTEMPT_FIELDS}
+                row["status_file_state"] = "mismatch"
+                if matches(status, "status", facts) and all(
+                        status.get(key) is None or status[key] == item[key] for key in PROFILE_FIELDS):
+                    row["status_file_state"] = "observed"
+                    row["last_observed_state"] = clean_label(status.get("state"))
+            return row
+        facts = {key: item[key] for key in ATTEMPT_FIELDS}
+        if not matches(receipt, "completion", facts):
+            row["receipt_identity"] = "mismatch"
+            return row
+        rejected = receipt["delivery_state"] == "pre-dispatch-failed"
+        unconfigured = rejected and all(receipt[key] is None for key in PROFILE_FIELDS)
+        if unconfigured:
+            if (receipt["resumed"] is not False or receipt["native_session_id"] is not None
+                    or receipt["requested_session_id"] is not None):
+                return row
+        elif not matches(receipt, "completion", item) or not session_matches(receipt, item):
+            row["receipt_identity"] = "mismatch"
+            return row
+        row["receipt_identity"] = "unconfigured" if unconfigured else "matched"
+        runner = receipt["exit_code"]
+        if (type(runner) is not int or receipt["status"] not in ("completed", "failed")
+                or (runner == 0) != (receipt["status"] == "completed")
+                or (runner == 0 and receipt["error"] is not None)
+                or (runner != 0 and not receipt["provider_exit_code"] and not isinstance(receipt["error"], str))):
+            return row
+        row.update(status=receipt["status"], runner_exit_code=runner)
+        try:
+            status = read_evidence(status_path(path))
+        except FileNotFoundError:
+            row["status_file_state"] = "missing"
+        except (OSError, ValueError, RecursionError):
+            row["status_file_state"] = "invalid"
+        else:
+            observed = {key: receipt[key] for key in ATTEMPT_FIELDS + DELIVERY_FIELDS}
+            if not unconfigured:
+                observed.update(item)
+            else:
+                observed.update({key: None for key in PROFILE_FIELDS[:4]})
+                if isinstance(status, dict):
+                    observed.update({key: None for key in PROFILE_FIELDS[4:] if key in status})
+            observed["state"] = receipt["status"]
+            row["status_file_state"] = "matched" if matches(status, "status", observed) else "mismatch"
+        row["status_persistence"] = clean_label(receipt["status_persistence"])
+        if (row["status_file_state"] in ("matched", "missing") and receipt["status_persistence"] == "ok"
+                and delivery_matches(receipt)):
+            row.update(delivery_state=receipt["delivery_state"], provider_exit_code=receipt["provider_exit_code"])
+        row["artifact"] = "invalid"
+        row["artifact"] = verify_artifact(receipt, item)
+        if row["delivery_state"] != "unknown":
+            row["exit_code"] = int(runner != 0)
+            row["native_session_id"] = receipt.get("native_session_id") if not unconfigured else None
+    except (KeyError, OSError, ValueError, TypeError, RecursionError, OverflowError):
+        pass
+    return row
+
+
+def awaiting_publication(path: Path) -> bool:
+    try:
+        for parent in reversed(path.parents):
+            if not stat.S_ISDIR(parent.lstat().st_mode):
+                return False
+        metadata = path.lstat()
+        # Exclusive publication briefly links both the temporary and final names.
+        return stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 2
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def wait_for_attempts(attempts: list[dict], seconds: float) -> list[dict]:
+    deadline = time.monotonic() + seconds
+    pending = [Path(item["completion_file"]) for item in attempts]
+    delay = 0.05
+    while pending and time.monotonic() < deadline:
+        pending = [path for path in pending if awaiting_publication(path)]
+        remaining = deadline - time.monotonic()
+        if pending and remaining > 0:
+            time.sleep(min(delay, remaining))
+            delay = min(1.0, delay * 2)
+    return [inspect_attempt(item) for item in attempts]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--expect", type=Path, help="ignored JSON array of exact attempt facts")
+    parser.add_argument("--wait-seconds", type=float, help="one foreground deadline for --expect (default 0)")
     args = parser.parse_args()
+    if args.wait_seconds is not None and (not args.expect or not nonnegative(args.wait_seconds)):
+        parser.error("--wait-seconds requires --expect and a finite nonnegative duration")
     try:
         project = args.project.resolve(strict=True)
         if not project.is_dir():
             raise ValueError("project path is not a directory")
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RuntimeError) as error:
         print(f"error: cannot read project directory: {error}", file=sys.stderr)
-        return 1
+        return 2 if args.expect else 1
+    if args.expect:
+        try:
+            attempts = load_expectations(project, args.expect)
+            runs = wait_for_attempts(attempts, args.wait_seconds or 0)
+            if args.format == "json":
+                print(json.dumps({"project": str(project), "runs": runs}, indent=2, sort_keys=True))
+            else:
+                for row in runs:
+                    print(f"{row['invocation_id']} | {row['receipt_identity']} | {row['delivery_state']} | "
+                          f"{row['status']} | {row['artifact']} | exit {row['exit_code']}")
+            return max(row["exit_code"] for row in runs)
+        except (OSError, ValueError, RuntimeError, OverflowError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     runs = read_runs(project)
     report = {"project": str(project), "runs": runs, "summary": aggregate(runs)}
     if args.format == "json":

@@ -22,6 +22,7 @@ from role_config import validate_role_configuration
 import cmux_role_runner
 from cmux_role_runner import claude_command, codex_command
 from run_report import RUNNER_STAGING, status_path
+import run_report
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -755,6 +756,9 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(artifact, result.resolve().parent.parent / RUNNER_STAGING / record["invocation_id"] / "test/result")
             self.assertEqual(artifact.read_text(), "Current result")
             self.assertEqual(record["result_sha256"], hashlib.sha256(artifact.read_bytes()).hexdigest())
+            expected = {key: record[key] for key in run_report.PROFILE_FIELDS + run_report.ATTEMPT_FIELDS}
+            row = run_report.inspect_attempt(expected)
+            self.assertEqual((row["exit_code"], row["artifact"]), (1, "verified-staging"))
 
     def test_runner_does_not_attribute_a_colliding_private_result(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -831,16 +835,34 @@ class PackageTest(unittest.TestCase):
             config["profiles"]["claude-final"]["service_tier"] = "priority"
             self.assertTrue(any("does not support service_tier" in issue for issue in validate_role_configuration(config, adapters, preflight)))
 
-    def test_cmux_launch_forwards_exact_resume_to_existing_surface(self) -> None:
+    def test_cmux_launch_forwards_role_and_identity_without_notice(self) -> None:
         import argparse
         import cmux_observer
-        args = argparse.Namespace(workspace="workspace:1", surface="surface:2", role="code_reviewer", project=Path("/project"), prompt_file=Path("/prompt"), result_file=Path("/result"), completion_file=Path("/receipt"), resume_session="11111111-1111-4111-8111-111111111111")
-        with patch.object(cmux_observer, "cmux_command", return_value=subprocess.CompletedProcess([], 0, "", "")) as call:
-            self.assertEqual(cmux_observer.launch(args, "cmux"), 0)
-        send = next(value.args for value in call.call_args_list if value.args[1] == "send")
-        delivered = shlex.split(send[-1])
-        self.assertEqual(delivered[delivered.index("--resume-session") + 1], args.resume_session)
-        self.assertFalse(any(value.args[1] == "new-pane" for value in call.call_args_list))
+
+        session = "11111111-1111-4111-8111-111111111111"
+        invocation = "22222222-2222-4222-8222-222222222222"
+        for role in ("explorer", "plan_reviewer", "implementer", "code_reviewer", "final_verifier"):
+            for surface in (None, "surface:2"):
+                resume = session if surface and role != "final_verifier" else None
+                args = argparse.Namespace(workspace="workspace:1", surface=surface, role=role,
+                                          project=Path("/project"), prompt_file=Path("/prompt"),
+                                          result_file=Path("/result"), completion_file=Path("/receipt"),
+                                          resume_session=resume, invocation_id=invocation, global_state=Path("/global state"))
+                with self.subTest(role=role, surface=surface), patch.object(
+                    cmux_observer, "cmux_command", return_value=subprocess.CompletedProcess([], 0, "OK surface:3", "")
+                ) as call, patch("cmux_observer.subprocess.run") as probe:
+                    probe.return_value.stdout = "--invocation-id --global-state"
+                    self.assertEqual(cmux_observer.launch(args, "cmux"), 0)
+                    commands = [value.args[1:] for value in call.call_args_list]
+                    self.assertEqual([cmd[0] for cmd in commands],
+                                     ([] if surface else ["new-pane"]) + ["rename-tab", "send", "send-key"])
+                    self.assertEqual(commands[-2][1:5], ("--workspace", args.workspace, "--surface", surface or "surface:3"))
+                    delivered = shlex.split(commands[-2][-1])
+                    self.assertEqual(delivered[2:], [
+                        "--role", role, "--project", str(args.project.resolve()), "--prompt-file", "/prompt",
+                        "--result-file", "/result", "--completion-file", "/receipt",
+                        "--invocation-id", invocation, "--global-state", str(args.global_state),
+                    ] + (["--resume-session", session] if resume else []))
 
     def test_cmux_launch_preserves_in_runtime_symlink_paths_for_runner_rejection(self) -> None:
         import argparse
@@ -867,7 +889,7 @@ class PackageTest(unittest.TestCase):
                 delivered = shlex.split(send[-1])
                 flag = "--" + field.replace("_", "-")
                 self.assertEqual(delivered[delivered.index(flag) + 1], str(path))
-                run = command(*delivered[1:delivered.index("--notify-workspace")], env=env)
+                run = command(*delivered[1:], env=dict(env, TRIP_CMUX="off"))
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn("must not use symlinks", run.stderr)
                 self.assertFalse((root / "args.json").exists())

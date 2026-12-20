@@ -31,6 +31,12 @@ Record delivery, substantive assessment and gate closure separately:
   for the candidate and verified required evidence. For a failed gate, preserve
   the assessment, manager disposition, evidence and unresolved requirement.
 
+For risky transitions, identify the property at stake, failing sequence,
+nearest adjacent case and cheapest check that distinguishes them. If two
+repairs fail on the same property, revisit the design and ownership before
+another attempt. Stay within authority and preserve the counts. Reviewers
+honor only documented deferrals under the [compile pilot](engineering-baseline.md#optional-compile-pilot).
+
 ## Ordinary plan and code review
 
 **Plan review.** Each task may use up to **five plan-review deliveries**

@@ -6,6 +6,13 @@ Read `reports.format` from installed config: `md` or `html`. A missing or invali
 choice is a configuration decision, not permission to pick a default. Init asks;
 upgrade offers to retain or change the preference and proposes an exact patch.
 
+In global mode use the resolved format and coverage and record each source.
+A missing project preference uses the trusted global choice. Keep a compact
+summary at the top of either report format. Show plan revision, candidate,
+pending invocation, deliveries, substantive assessments, closed decisions,
+remaining budget, open findings and next authorized action with owner. Include
+native calls, exceptions and their grounds. Keep the underlying history.
+
 ## First-use storage
 
 The manager prepares storage once before writing in a new or resumed task.

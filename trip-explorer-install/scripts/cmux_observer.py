@@ -132,12 +132,48 @@ def open_role_pane(binary: str, workspace: str) -> tuple[str | None, str | None]
     return surface, None
 
 
+def invocation_uuid(value: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", value):
+        raise ValueError("expected a canonical UUID")
+    return value
+
+
+def absolute_state_root(value: str) -> Path:
+    root = Path(value)
+    if not root.is_absolute():
+        raise argparse.ArgumentTypeError("--global-state requires an absolute path")
+    return root
+
+
 def launch(args: argparse.Namespace, binary: str) -> int:
     if not WORKSPACE_ID_PATTERN.fullmatch(args.workspace):
         return result(False, reason="invalid-workspace")
     runner = Path(__file__).with_name("cmux_role_runner.py").resolve()
     if not runner.is_file():
         return result(False, reason="role-runner-missing", workspace=args.workspace)
+    invocation_id = getattr(args, "invocation_id", None)
+    options = {}
+    if invocation_id is not None:
+        try:
+            invocation_uuid(invocation_id)
+        except ValueError:
+            return result(False, reason="invalid-invocation-id", workspace=args.workspace)
+        options["--invocation-id"] = invocation_id
+    global_state = getattr(args, "global_state", None)
+    if global_state is not None:
+        if not Path(global_state).is_absolute():
+            return result(False, reason="invalid-global-state", workspace=args.workspace)
+        options["--global-state"] = str(global_state)
+    if options:
+        try:
+            help_text = subprocess.run(
+                [os.environ.get("PYTHON", "python3"), str(runner), "--help"],
+                capture_output=True, text=True, timeout=5, check=True,
+            ).stdout
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return result(False, reason="role-runner-incompatible", workspace=args.workspace)
+        if not set(options).issubset(help_text.split()):
+            return result(False, reason="role-runner-incompatible", workspace=args.workspace)
     surface = args.surface
     if surface is None:
         surface, reason = open_role_pane(binary, args.workspace)
@@ -157,9 +193,8 @@ def launch(args: argparse.Namespace, binary: str) -> int:
             str(args.result_file.absolute()),
             "--completion-file",
             str(args.completion_file.absolute()),
-            "--notify-workspace",
-            args.workspace,
-        ] + (["--resume-session", args.resume_session] if args.resume_session else [])
+        ] + [part for pair in options.items() for part in pair]
+        + (["--resume-session", args.resume_session] if args.resume_session else [])
     )
     for command in (
         ("rename-tab", "--workspace", args.workspace, "--surface", surface, f"TRIP {args.role.replace('_', ' ').title()}"),
@@ -172,7 +207,7 @@ def launch(args: argparse.Namespace, binary: str) -> int:
             return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
         if completed.returncode != 0:
             return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
-    return result(True, projection="ordinary-role-console", workspace=args.workspace, surface=surface)
+    return result(True, projection="ordinary-role-console", invocation_id=invocation_id, workspace=args.workspace, surface=surface)
 
 
 def notify_completion(completion_file: Path, workspace: str, *, mode: str = "auto") -> dict:
@@ -339,9 +374,11 @@ def main() -> int:
     launch_parser.add_argument("--surface")
     launch_parser.add_argument("--role", choices=("explorer", "plan_reviewer", "implementer", "code_reviewer", "final_verifier"), required=True)
     launch_parser.add_argument("--project", required=True, type=Path)
+    launch_parser.add_argument("--global-state", type=absolute_state_root)
     launch_parser.add_argument("--prompt-file", required=True, type=Path)
     launch_parser.add_argument("--result-file", required=True, type=Path)
     launch_parser.add_argument("--completion-file", required=True, type=Path)
+    launch_parser.add_argument("--invocation-id", type=invocation_uuid)
     launch_parser.add_argument("--resume-session")
 
     args = parser.parse_args()

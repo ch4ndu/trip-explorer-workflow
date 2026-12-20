@@ -16,8 +16,16 @@ Apply [correction guidance](references/guidance-quality.md#corrections-and-durab
 Apply the [engineering baseline](references/engineering-baseline.md) before planning and in every role handoff.
 Use existing gates; baseline checks do not automatically activate Explorer or add approval rounds.
 Run one continuous planning-to-verified-implementation workflow. Keep the
-manager as the only user-facing orchestrator and completion owner. Read the
-installed `.agents/trip-explorer/config.json`, `adapters.json`,
+manager as the only user-facing orchestrator and completion owner.
+
+When the user selects a trusted global installation, follow
+[global setup and discovery](references/maintenance.md#global-setup-and-discovery)
+before any role call. Use its qualified roles and resolved preferences.
+Throughout this skill and its references, replace the project bin prefix
+with the trusted absolute workflow bin path. Pass the selected state explicitly
+to the doctor, runner and observer launch. Never switch modes on a missing file.
+
+Otherwise use the project installation. Read the installed `.agents/trip-explorer/config.json`, `adapters.json`,
 `preflight.json`, the repository's configured guidance, and only task-relevant
 documents. A missing or stale required path or
 verification matrix is a project-adaptation gap; do not invent a substitute.
@@ -141,6 +149,9 @@ retention, and second-rescue approval rules to every invocation.
    critical assumptions, obtainable evidence, prerequisites, dependency order, architecture, edge cases, docs, verification, the installed test-coverage
    level and resulting test matrix, platforms, completeness criteria, and exclusions.
    Present it using [explanation guidance](references/guidance-quality.md#explanations-the-user-can-assess).
+   Before handoff, verify referenced commits, commands, direct callers and
+   tests, exact ownership, permitted environments and reviewer access. Recheck
+   the [review packet](references/maintenance.md#review-inputs) at integration.
    At review, name each consequential user action, the representative artifact
    and environment that can exercise it, and the result that would stop or
    change the plan. Show any unavailable prerequisite, when it can be resolved,
@@ -210,6 +221,8 @@ retention, and second-rescue approval rules to every invocation.
    effective behavior and the complete candidate diff, applies documentation
    policy and the essential code readability contract, and runs diff hygiene
    plus focused checks through the build owner.
+   Only an explicitly selected [compile pilot](references/engineering-baseline.md#optional-compile-pilot)
+   may defer eligible compiles. Identify deferred inputs in the handoff.
    Consolidate routine failures using [repair decisions](references/guidance-quality.md#repair-or-revisit-a-decision)
    and [proportionate execution](references/guidance-quality.md#proportionate-execution).
    For difficult investigations, apply [explanation guidance](references/guidance-quality.md#explanations-the-user-can-assess).
