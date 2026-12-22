@@ -19,6 +19,9 @@ from role_config import validate_role_configuration
 from runtime_storage import check_local_ignore
 
 
+POLICY_PATH = "trip-explorer-workflow/assets/progression-policy.json"
+POLICY_VERSION = "0.17.0"
+POLICY_SHA256 = "ce456fe52d35e3e1a4f74cf5ee14a7b5cfcc87909f5fbc32361e39b194c89145"
 SKILLS = ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow")
 REQUIRED = (
     "adapters_valid", "base_matches_manifest", "bin_matches_manifest",
@@ -40,6 +43,16 @@ def safe_path(project: Path, relative: str) -> Path:
         if cursor.is_symlink():
             raise ValueError("symlinks are not supported in installation paths")
     return cursor
+
+
+def validate_policy(skills: Path, version: str) -> None:
+    policy = safe_path(skills, POLICY_PATH)
+    if (
+        version != POLICY_VERSION
+        or not policy.is_file()
+        or hashlib.sha256(policy.read_bytes()).hexdigest() != POLICY_SHA256
+    ):
+        raise ValueError(f"Missing or changed progression-policy.json for workflow {version}")
 
 
 def read_json(project: Path, relative: str) -> dict[str, Any]:
@@ -190,6 +203,14 @@ def inspect_installation(project: Path) -> tuple[dict[str, Any], dict[str, Any]]
     try:
         skills = safe_path(project, skills_root)
         report["skills_root"] = skills_root
+        if version == POLICY_VERSION:
+            try:
+                validate_policy(skills, version)
+                validate_policy(safe_path(project, f".agents/trip-explorer/base/{version}/skills"), version)
+            except (OSError, ValueError):
+                checks.append(check_item("installation.policy", "error",
+                                         "The active or base progression policy is missing or changed.",
+                                         "Restore progression-policy.json from the matching package."))
         for name, key in zip(SKILLS, ("init_skill_present", "upgrade_skill_present", "installed_skill_present")):
             skill = safe_path(project, f"{skills_root}/{name}/SKILL.md")
             report[key] = skill.is_file()

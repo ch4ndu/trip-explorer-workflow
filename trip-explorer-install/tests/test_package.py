@@ -105,6 +105,18 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(json.loads(result.stdout)["valid"])
 
+    def test_package_validator_rejects_changed_progression_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shutil.copyfile(ROOT / "VERSION", root / "VERSION")
+            package = root / ROOT.name
+            shutil.copytree(ROOT, package, ignore=shutil.ignore_patterns("__pycache__"))
+            policy = package / "assets/templates/trip-explorer-workflow/assets/progression-policy.json"
+            policy.write_text(policy.read_text().replace('"separate_recheck":true', '"separate_recheck":false'))
+            result = command(str(SCRIPTS / "validate_package.py"), "--root", str(package))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("progression-policy.json", result.stdout)
+
     def test_package_validator_rejects_completion_watchers(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -372,7 +384,13 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads(result.stdout)
             self.assertEqual(report["result"], "upgrade-staged")
-            self.assertTrue((Path(report["staging"]) / "handoff.json").is_file())
+            staged = Path(report["staging"])
+            handoff = json.loads((staged / "handoff.json").read_text())
+            key = "skills/trip-explorer-workflow/assets/progression-policy.json"
+            policy = (staged / "new-base" / key).read_bytes()
+            self.assertEqual(handoff["new_base"][key], hashlib.sha256(policy).hexdigest())
+            self.assertEqual(handoff["new_base"][key], manifest["base"][key])
+            self.assertEqual(json.loads(policy)["version"], report["version"])
             self.assertEqual((project / "AGENTS.md").read_bytes(), agents_before)
             self.assertEqual(config_path.read_bytes(), config_before)
 

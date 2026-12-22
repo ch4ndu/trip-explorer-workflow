@@ -74,7 +74,17 @@ Console-only diagnostic output need not become a saved report.
 
 ## Consent and resume
 
-Keep production edits read-only through independent plan review. After it
+Apply [user decisions](review-budgets.md#user-decisions) first. Append each
+decision with user identity and message, reason, task and attempt, policy,
+revision digest, gate, action, selected evidence and exceptions, original
+verdict or absence, remaining risks and outcome. Show reserved, spent and
+remaining calls by kind, task cap, grants and revocations. Separate writer
+cost, review delivery, substantive judgment and approval. Keep unknown usage
+visible. Retain all earlier cycles and immutable approvals on resume.
+Record direct acceptance with its [exception label](review-budgets.md#acceptance)
+and exact saved content. Preserve missing checks and outstanding findings.
+
+For ordinary consent keep production edits read-only through plan review. After it
 converges, present the exact reviewed revision with a short scope and verification
 summary. Ask once in chat, “Approve and implement revision N within this scope?”
 A clear affirmative to that question authorizes the scoped writer, integration,

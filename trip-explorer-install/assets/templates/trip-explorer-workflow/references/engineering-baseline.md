@@ -9,6 +9,9 @@ This reference can be adopted by project instructions independently of TRIP.
 Reading it does not activate TRIP, its delegated roles, live preflight, or review
 ceremony. When TRIP is invoked, its configured roles and authority gates still
 apply. Project and user constraints remain authoritative.
+Within TRIP, [explicit user decisions](review-budgets.md#user-decisions)
+can vary any recommended step. Report all unverified claims and preserve
+actual results and authority boundaries.
 
 ## Request and evidence
 
@@ -247,8 +250,8 @@ constraints, one documentation owner/no-doc disposition, and
 presence/location/boundary coverage for every named test. All must pass.
 Candidate defects use ordinary repair only while budget remains;
 material plan divergence returns to plan authority. An unresolved manager
-divergence at the ordinary delivery ceiling is incomplete and cannot borrow
-final repair.
+divergence at exhaustion needs a user decision. Keep the conditional
+final repair and dedicated retained recheck separate from ordinary review.
 
 Workflow structure or verification speed alone does not justify a module split.
 Use existing module/source-set boundaries first. Any actual split requires a

@@ -7,10 +7,16 @@ import argparse
 import ast
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+from validate_installed import POLICY_PATH, validate_policy
 
 
 REQUIRED = (
+    f"assets/templates/{POLICY_PATH}",
+    "assets/templates/trip-explorer-workflow/references/review-budgets.md",
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
     "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/runtime_storage.py", "scripts/install.py", "scripts/role_config.py", "scripts/validate_installed.py",
     "scripts/agy_cli.py", "scripts/claude_console.py", "runtime-files.json", "scripts/export_bundle.py",
@@ -66,6 +72,10 @@ def main() -> int:
             if name != expected or not description:
                 problems.append(f"invalid frontmatter: {relative}")
         version = (root / "VERSION").read_text().strip()
+        try:
+            validate_policy(root / "assets/templates", version)
+        except (ValueError, OSError) as error:
+            problems.append(str(error))
         parent_version = root.parent / "VERSION"
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
             problems.append("invalid VERSION")
@@ -120,7 +130,8 @@ def main() -> int:
         # These identifiers bind the instructions to configuration and persisted
         # task records. Editorial wording and line wrapping can change freely.
         guidance = "\n".join(path.read_text() for path in sorted(workflow.rglob("*.md")))
-        for identifier in ("roles.<role>.profile", "testing.coverage", "final_repair_round"):
+        for identifier in ("roles.<role>.profile", "testing.coverage", "final_repair_round",
+                           "final_recheck_round", "progression-policy.json"):
             if identifier not in guidance:
                 problems.append(f"workflow guidance missing contract identifier: {identifier}")
         installer = (root / "scripts/install.py").read_text()

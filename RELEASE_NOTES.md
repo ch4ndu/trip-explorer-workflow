@@ -1,3 +1,13 @@
+# 0.17.0
+
+- Users can extend reviews, waive selected recommendations or accept an exact
+  candidate with disclosed exceptions. Original verdicts and gaps stay visible.
+- Each task starts with five plan reviews, five code reviews and one fresh
+  final review. One conditional repair includes a separate retained recheck
+  and fresh follow-up. A user-selected task limit counts all review deliveries.
+- Install and verify the versioned progression policy with the workflow.
+  Preserve existing reports, role selections and launch requirements.
+
 # 0.16.1
 
 - Launch CLI roles directly with a stable argument order so supporting

@@ -25,6 +25,11 @@ preferences before activation. No project init or onboarding is required for
 each new repository. To revert, select the previous trusted copy and its
 matching settings. Leave project reports and counters in place.
 
+For fresh installs, global copies and upgrades, include
+`trip-explorer-workflow/assets/progression-policy.json` in the skill inventory
+and versioned base hashes. Compare its exact bytes with the trusted package
+before activation. Never treat an upgrade as a new task grant.
+
 ## Fresh installation
 
 1. Resolve the exact target repository root and inspect status, existing agent

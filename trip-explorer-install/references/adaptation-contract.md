@@ -48,13 +48,15 @@ Never inherit permission, counters or approval from another project.
   framework, dependency, permanent harness, exhaustive low-value permutations,
   or materially disproportionate test growth. Do not run a device, emulator,
   simulator, or live runtime path unless explicitly authorized.
-- Count delivered attempts and substantive reviews separately. Plan review and
-  code review each allow up to five deliveries per task without additional
-  permission. Count any code recheck after final repair against the code-review
-  budget. Stop on approval or at the ceiling. One proven terminal
-  infrastructure failure can receive a bounded replacement after recovery.
-  Ambiguous dispatch stops replacement. Apply the workflow's cumulative
-  ceilings across aliases, resumes and provider changes, including final repair.
+- Preserve [user decisions](../assets/templates/trip-explorer-workflow/references/review-budgets.md#user-decisions)
+  across all recommendations above and below. Keep explicit exceptions
+  separate from verdicts, execution authority and approval evidence.
+  Install the unchanged workflow asset `assets/progression-policy.json`.
+  Grant five plan and five ordinary code deliveries once per task, one
+  initial final and one conditional cycle with separate retained recheck
+  and fresh follow-up. Stop on approval. Offer extensions or overrides
+  when blocked. Count ambiguous and delivered reviews across the lineage
+  toward any user cap. Never silently retry or reset spend.
 - Track drift in owned/shared/protected paths and freeze the aggregate candidate
   once; unrelated outside-scope drift does not invalidate every lane.
 - Run focused invalidated checks during development and one post-review final
@@ -87,7 +89,7 @@ Never inherit permission, counters or approval from another project.
   comments. Keep explanations accurate when behavior changes.
 - For a reversible diagnostic, record the hypothesis, representative artifact,
   control and restoration path. Follow the ordinary gates on production promotion.
-  Preserve independent fresh verification for consequential production changes.
+  Recommend fresh verification for production changes. Disclose exceptions.
 
 ## Project configuration
 

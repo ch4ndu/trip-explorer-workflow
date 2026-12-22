@@ -210,6 +210,31 @@ def check_ledger(project: Path, ledger: Any) -> dict[str, Any]:
             unresolved_findings.append(identifier)
             issue("unresolved_finding", path, "finding disposition is unresolved")
 
+    decisions = records("decisions") if "decisions" in ledger else {}
+    previous_spend = 0
+    for identifier, row in decisions.items():
+        path = f"decisions.{identifier}"
+        for field in ("user", "instruction", "scope", "revision", "reason", "outcome"):
+            if not nonempty(row.get(field)):
+                issue("schema", f"{path}.{field}", "record the explicit user decision and its context")
+        if row.get("gate") not in ("exploration", "planning", "plan_review", "code_review", "checks",
+                                   "final_review", "final_repair", "manager_handoff", "acceptance"):
+            issue("schema", path + ".gate", "expected a progression policy gate")
+        if row.get("verdict") not in ("APPROVED", "REQUEST_CHANGES", "NEEDS_REWORK",
+                                      "missing", "unavailable", "invalid", "not_applicable"):
+            issue("schema", path + ".verdict", "preserve the original verdict or its absence")
+        references(row.get("evidence"), evidence, path + ".evidence")
+        spent = row.get("review_deliveries")
+        if type(spent) is not int or spent < previous_spend:
+            issue("review_spend", path + ".review_deliveries", "record cumulative task deliveries without resets")
+        else:
+            previous_spend = spent
+        cap = row.get("review_cap")
+        if cap is not None and (type(cap) is not int or cap <= 0 or cap < previous_spend):
+            issue("review_cap", path + ".review_cap", "expected a positive task cap covering charged reviews")
+        if "extra_rounds" in row and (type(row["extra_rounds"]) is not int or row["extra_rounds"] <= 0):
+            issue("review_grant", path + ".extra_rounds", "expected a positive whole number")
+
     acceptance = []
     for identifier, row in criteria.items():
         state = row.get("state")
@@ -227,6 +252,7 @@ def check_ledger(project: Path, ledger: Any) -> dict[str, Any]:
         "request_verification": acceptance,
         "build_test_verification": build_tests,
         "unresolved_findings": unresolved_findings,
+        "decisions": list(decisions.values()),
         "accepted_gaps": accepted_gaps,
         "unaccepted_gaps": unaccepted_gaps,
         "problems": problems,
@@ -259,6 +285,8 @@ def main() -> int:
             print(f"Outcome {row['id']}: {row['status']} — {row['description']}")
         for row in report.get("build_test_verification", []):
             print(f"{row['kind'].title()} {row['id']}: {row['status']} (inputs/artifact valid: {row['inputs_and_artifact_valid']})")
+        for decision in report.get("decisions", []):
+            print(f"Decision {decision['id']}: {decision.get('outcome')} (original verdict: {decision.get('verdict')})")
         for gap in report.get("accepted_gaps", []):
             print(f"Accepted gap {gap['id']}: {gap['description']}")
         for problem in report["problems"]:

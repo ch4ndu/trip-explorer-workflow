@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 from role_config import validate_role_configuration
 from runtime_storage import ensure_local_ignore, repository
 from validate_package import REQUIRED_RUNTIME
-from validate_installed import guidance_path
+from validate_installed import guidance_path, validate_policy
 
 
 VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -68,6 +68,7 @@ def relative_paths(project: Path, values: list[str]) -> list[str]:
 def copy_package(template: Path, destination: Path, scripts: Path) -> None:
     for skill in ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow"):
         shutil.copytree(template / skill, destination / "skills" / skill)
+    validate_policy(destination / "skills", (scripts.parent / "VERSION").read_text().strip())
     bin_dir = destination / "bin"
     bin_dir.mkdir(parents=True)
     names = json.loads((scripts.parent / "runtime-files.json").read_text())
@@ -206,6 +207,7 @@ def main() -> int:
     state = project / ".agents" / "trip-explorer" / "manifest.json"
     try:
         from validate_installed import safe_path
+        validate_policy(package / "assets/templates", version)
         manifest = json.loads(state.read_text()) if state.exists() else {}
         if not isinstance(manifest, dict):
             raise RuntimeError("installed manifest must be an object")

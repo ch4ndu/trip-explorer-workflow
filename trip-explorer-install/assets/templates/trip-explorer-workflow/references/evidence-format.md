@@ -23,12 +23,24 @@ behavior, user approval, and the final outcome.
 
 ## Schema version 1
 
-The root object contains `schema_version: 1` and four arrays: `criteria`,
+The root object contains `schema_version: 1` and four required arrays: `criteria`,
 `evidence`, `findings`, and `gaps`. The last three may be empty. At least one
 criterion is required. Each record has a unique `id` within its array, using
 1-80 letters, digits, dots, underscores, or hyphens, starting with a letter or
 digit. References must name existing IDs. Unknown extra fields are preserved
 in the source ledger but are not interpreted by this version of the checker.
+
+An optional `decisions` array records one task in chronological order.
+For each unique `id` give nonempty `user`, `instruction` (exact message or
+reference), `scope`, `revision` (immutable identity), `reason` and `outcome`
+(including any acceptance label). Use a [policy](../assets/progression-policy.json)
+gate in `gate`, selected `evidence` IDs (possibly empty), and the original
+`verdict` (`APPROVED`, `REQUEST_CHANGES`, `NEEDS_REWORK`, `missing`, `unavailable`,
+`invalid` or `not_applicable`). Include cumulative nonnegative
+`review_deliveries` across all kinds, including ambiguous calls. Include
+the positive `review_cap` when set and positive `extra_rounds` for a fixed
+extension. The checker reports decisions separately. It cannot authenticate
+a grant, reconstruct dispatch, resolve findings or supply missing evidence.
 
 - **Criteria:** `id`, a nonempty `description` of the requested behavior, and
   `state` (`pending`, `implemented`, or `deferred`). Each implemented criterion

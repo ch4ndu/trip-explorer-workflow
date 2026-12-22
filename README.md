@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.16.1-blue)
+![Version](https://img.shields.io/badge/version-0.17.0-blue)
 
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
@@ -518,7 +518,7 @@ project name is submitted.
 ```
 
 Use your host's slash-command form or the same plain-language skill fallback if
-needed. During the first run, expect this sequence:
+needed. The default first run follows this sequence:
 
 1. The manager performs a bounded repository scope census and launches Explorer
    only when the deterministic activation gate is met.
@@ -623,11 +623,16 @@ flowchart TD
     M --> CR{"Code reviewer<br/>read-only · retained"}
     CR -->|"accepted findings"| I
     CR -->|"approved"| V{"Final verifier<br/>read-only · fresh"}
-    V -->|"repair required"| I
+    V -->|"eligible repair"| R["Writer repairs and build owner refreshes checks"]
+    R --> D{"Dedicated retained recheck"}
+    D -->|"approved"| V
+    D -->|"unresolved"| U
+    V -->|"no allowance or unavailable"| U
     V -->|"verified"| F["Manager checks request<br/>and reports completion"]
 ```
 
-The ordinary production path uses one manual decision after independent plan
+The diagram shows the default path. You can override recommendations at any
+stage. Ordinary production work uses one manual decision after independent plan
 review. An existing scoped program grant can cover that decision. A plan-only
 reply holds edits until the user authorizes implementation.
 
@@ -863,7 +868,20 @@ provider interfaces.
 
 ## How the engineering workflow runs
 
-`$trip-explorer-workflow` is one continuous planning-to-verification flow:
+You control the workflow at every stage. Ask to extend or skip exploration,
+planning, reviews, checks, final repair or manager handoff, even if a role
+is unavailable. Inspect the evidence, replan, pause, cancel or accept the
+exact saved candidate with disclosed exceptions. Failed and missing results
+stay visible. Skipping review grants no file or execution permissions.
+
+“Add two code reviews” adds capacity. “Fix this finding” authorizes the
+correction, affected checks, one retained review and a necessary fresh
+verifier within existing limits. You can also request review until approval
+with a task cap. Every delivered or ambiguous review counts, including final
+reviews and dedicated rechecks. The cap excludes writer calls and measures
+no dollar amount. Only you can change it. Replans and resumes preserve spend.
+
+`$trip-explorer-workflow` follows this default sequence:
 
 1. The manager completes a bounded scope census. Explorer is launched only for
    a qualifying multi-module/platform/contract/repository-wide/large-structural
@@ -872,8 +890,8 @@ provider interfaces.
    checks the acceptance path through the real consumer and identifies any
    evidence that requires a later artifact, device or operator. The manager
    can revise the plan and request rechecks without asking permission between
-   rounds. Stop on approval or after five plan-review calls, whichever comes
-   first. If the plan remains unapproved, report the open findings and stop.
+   rounds. Stop on approval. After the initial five plan-review calls,
+   choose how to proceed if findings remain.
 3. The user approves and authorizes the reviewed revision in one decision.
 4. One retained Implementer/fixer owns tightly coupled work. Multiple writers
    are allowed only for genuinely independent, exact-file lanes with frozen
@@ -882,13 +900,15 @@ provider interfaces.
 6. The independent Code reviewer reviews the complete candidate. Accepted
    findings return to the Implementer/fixer for consolidated repair and a
    focused recheck. Each task can use up to five code-review calls without
-   another permission prompt, including any code recheck after final repair.
-   Stop when the reviewer approves or the five calls are spent.
+   another permission prompt. Stop on approval. At exhaustion choose an
+   extension of any positive size or another disposition.
 7. The manager freezes the candidate and runs the applicable post-review
    verification matrix.
 8. A fresh Final verifier checks the frozen production candidate. A disputed
    finding may receive one focused reconsideration with decisive evidence
-   against unchanged inputs. The workflow reference defines the attempt limits.
+   against unchanged inputs. For a defect the automatic follow-up instead
+   covers one repair, a separate retained recheck and fresh verification.
+   You may authorize further cycles under the [review rules](trip-explorer-install/assets/templates/trip-explorer-workflow/references/review-budgets.md).
 9. The manager re-reads the user's actual request, reconciles every requested
    behavior with evidence, and owns the final completion decision.
 
@@ -911,16 +931,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.16.1
+mkdir -p .local/trip-explorer/upgrade-source/0.17.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.16.1/
+      .local/trip-explorer/upgrade-source/0.17.0/
 ```
 
-Replace `0.16.1` with the version you actually downloaded. Then invoke the
+Replace `0.17.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -946,10 +966,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.16.1
+  --candidate .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.17.0
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -967,8 +987,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.16.1/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.17.0/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -987,9 +1007,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.16.1.zip
+  --output .local/dist/trip-explorer-workflow-0.17.0.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.16.1.zip
+  --verify .local/dist/trip-explorer-workflow-0.17.0.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -1001,8 +1021,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.16.1/`, then give the extracted
-`trip-explorer-workflow-0.16.1/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.17.0/`, then give the extracted
+`trip-explorer-workflow-0.17.0/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.

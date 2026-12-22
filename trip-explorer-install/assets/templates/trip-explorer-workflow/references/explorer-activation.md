@@ -1,5 +1,9 @@
 # Deterministic Explorer Activation
 
+These are default triggers. Explicit user direction can request additional
+exploration or skip planning, rescue or final Explorer work. Record the
+decision, unavailable roles and evidence limits. Preserve launch authority.
+
 Explorer reduces total context only when it replaces broad manager discovery.
 Do not activate it merely because the work feels unfamiliar.
 

@@ -244,7 +244,9 @@ approval. Then:
 
 1. Apply the separately approved `AGENTS.md` patch, if any.
 2. Install the generic workflow under the host's project skill root without
-   rewriting its provider-neutral content.
+   rewriting its provider-neutral content. Verify the workflow asset
+   `assets/progression-policy.json` against the package version and digest.
+   Include it in active and base inventories and the base manifest.
 3. Create `.agents/trip-explorer/config.json`, `adapters.json`,
    `preflight.json`, `manifest.json`, and an unchanged versioned base snapshot.
    Record the chosen project-relative skill directory as manifest `skills_root`.

@@ -1,5 +1,32 @@
 # Review budgets and dispositions
 
+## User decisions
+
+Apply the [task policy](../assets/progression-policy.json) once per new task.
+All TRIP recommendations are defaults. Explicit user direction can add, skip,
+repeat or change exploration, planning, plan or code review, checks, final review,
+repair, manager handoff or acceptance. This includes unavailable roles,
+structural objections and closed decisions. Never infer a waiver from a
+grant, a report, silence or a failed call.
+
+At each decision show the exact revision, evidence, missing or disputed
+results, open risks, remaining calls by kind, task limit and proposed paid
+actions. Offer inspection, extension, repair and continuation, selected
+waivers, acceptance with all remaining exceptions, replan, pause or cancel.
+Keep every unaffected step. Bind a plan waiver to the exact inspectable revision. It alone grants no edits. Require
+explicit scope and edit authority even when planning is skipped. One clear
+instruction may waive review, approve the named scope and authorize edits
+together. Record each part without asking again.
+
+Honor a clear combined instruction once. “Fix this finding” covers that
+correction, affected checks, one retained review and the necessary fresh
+verifier within existing permissions. Record any corresponding extra calls
+once. It grants no unrelated edits, further repairs or change to a task cap.
+A capacity grant alone never orders dispatch or repair. Resolve ambiguity,
+changed inputs or new authority before affected work. Keep project limits,
+ownership, sandbox, execution, disclosure, credentials, device, Git and
+release permissions intact.
+
 ## One lineage and three counts
 
 Bind each gate to the task's stable report, canonical scope, logical role and
@@ -14,20 +41,19 @@ Record delivery, substantive assessment and gate closure separately:
 - A verified host dispatch or a successful provider spawn is a delivery.
   Missing observations, unresolved identity, a killed launcher, incomplete or
   failed persistence, and potentially live provider work leave recovery ambiguous.
-  Charge an ambiguous attempt to the delivery ceiling and stop replacement.
+  Charge an ambiguous attempt to the applicable allowance and task cap and stop replacement.
   Never infer pre-dispatch failure from silence, a launcher exit, or elapsed time.
 - A positive pre-dispatch rejection after validated output paths, with a matching
   runner receipt and intact persistence, establishes that the provider never
-  started. It uses no ordinary delivery. A missing marker or legacy receipt
-  leaves the delivery observation unknown. For final review, an initiated attempt
-  still counts toward the final ceiling.
+  started. It consumes no delivery. A missing marker or legacy receipt
+  leaves the delivery observation unknown. Apply this rule to every review.
 - Count a substantive assessment when the response contains usable engineering
   judgment about the actual candidate, including findings returned with a failed
   runner status. Inspect the original result, provenance and scope. An exit code,
   nonempty file, token-looking verdict or an exit-zero report that could not read
   the source is insufficient. Keep useful findings from a delivery failure and
   charge the substantive round; a failed delivery cannot close the gate.
-- Close only on a valid explicit judgment from the configured independent role
+- Record independent approval only on a valid explicit approving judgment from the configured independent role
   for the candidate and verified required evidence. For a failed gate, preserve
   the assessment, manager disposition, evidence and unresolved requirement.
 
@@ -35,33 +61,35 @@ For risky transitions, identify the property at stake, failing sequence,
 nearest adjacent case and cheapest check that distinguishes them. If two
 repairs fail on the same property, revisit the design and ownership before
 another attempt. Stay within authority and preserve the counts. Reviewers
-honor only documented deferrals under the [compile pilot](engineering-baseline.md#optional-compile-pilot).
+identify explicit exceptions and documented [compile pilot](engineering-baseline.md#optional-compile-pilot) deferrals without reporting a pass for omitted checks.
 
 ## Ordinary plan and code review
 
-**Plan review.** Each task may use up to **five plan-review deliveries**
-without further permission. After the initial review, consolidate accepted
-findings, revise the plan and ask the retained reviewer to recheck it as
-needed. Stop on approval. If the fifth delivery leaves the plan unapproved,
-report the open findings and stop. Plan review has its own budget separate
-from code review.
+Grant five plan deliveries and five ordinary code deliveries at task start.
+Stop each on approval. Use focused retained rechecks after consolidated
+in-scope revisions and affected checks, without round-by-round prompts.
+Start code review on the integrated candidate. Keep one task-wide
+`code_round` for ordinary deliveries. Exhaustion pauses automatic work and
+opens a user decision. Never borrow conditional final allowances.
 
-**Code review.** Each task may use up to **five code-review deliveries**
-without further permission. Start with one integrated review. For each
-in-scope change request, consolidate the accepted findings, repair the
-candidate, run the affected checks and give the retained reviewer a focused
-recheck. Continue through calls three, four and five as needed. Stop on
-approval. If the fifth delivery leaves the gate unresolved, report the open
-findings and stop. Keep one task-wide `code_round` across lanes, generations,
-resumes and profiles. Count any code recheck after final repair in the same
-five. All five are available during ordinary review.
+Allow any positive whole number of extra rounds without a workflow ceiling,
+or continue until approval under a positive user-selected task review cap.
+The cap counts all delivered and ambiguous reviews across the lineage,
+including replacements, fresh finals and dedicated rechecks. It measures
+neither dollars nor writer calls. Only explicit user direction can change
+the cap. Record revocation of unused extensions without refunding spend.
 
-**Infrastructure recovery.** Each gate permits one replacement after a proven
-terminal infrastructure failure with no usable assessment and a corrected
-cause. A proven pre-dispatch rejection can use that same replacement allowance.
-Count any delivered replacement or ambiguous delivery against the role's
-ceiling. Ambiguity stops replacement. A nonzero exit or malformed response
-alone gives no retry authority. Continue only within the approved scope.
+Before dispatch reserve against both the applicable allowance and the cap
+in one serialized report update, accounting for pending reservations.
+For review until approval, the remaining task cap bounds the selected
+extension. Stop earlier on approval, a hold or a new authority requirement.
+Charge once per invocation. Release only proven nondelivery. Keep ambiguous calls
+charged and reconcile possible effects before replacement. A failed,
+missing or malformed result never authorizes a silent retry. Explain the
+cause and changed conditions and obtain explicit retry direction within
+remaining limits. Replan, rework, restart and profile changes inherit only
+unspent capacity. Preserve zero balances and historical terms until explicit
+adoption at a safe boundary. Requalify changed roles before dispatch.
 
 ## Verdicts and final disposition
 
@@ -72,42 +100,48 @@ Check the prompt before launch and validate the returned judgment against the
 reviewed candidate. Specify candidate identity, scope, evidence and exclusions.
 The final verifier is fresh, exact-profile, read-only and limited to verification.
 
-The final lineage allows **three attempts total**, including initial delivery,
-ambiguous attempts and any terminal infrastructure replacement. Within the
-ceiling allow **one** confirmed terminal infrastructure replacement with no
-usable assessment, and **one** substantive follow-up, for either evidence
-reconsideration or a repaired candidate. Reserve the applicable allowance
-before launch or repair. A replacement of a failed follow-up stays within both
-ceilings. Ambiguous delivery stops replacement until the original is reconciled
-and never authorizes another launch of that ambiguous work.
+Use one initial fresh final review. Approval proceeds to manager conformance.
+A structural objection calls for a planning decision. A missing judgment,
+unavailable role or unresolved delivery opens a decision. Reconcile any
+uncertain effects before dispatch, inspection or acceptance. Offer waiting,
+an explicitly selected qualified profile, or proceeding with an exception.
+Never silently substitute a role or relax a launch requirement.
 
-- An authoritative `APPROVED` proceeds to manager conformance. Malformed,
-  unauthenticated or non-assessing responses leave the gate incomplete except
-  for a qualifying terminal infrastructure replacement. Structural
-  `NEEDS_REWORK` ends the gate incomplete and returns any changed decision to
-  planning. It does not open a dedicated repair.
-- On an authoritative `REQUEST_CHANGES` limited to an evidence dispute, pilot a
-  single fresh, focused reconsideration only with an unchanged frozen candidate
-  and contract, the original finding and judgment, decisive corrected primary
-  evidence, and still-valid checks. A ledger-only correction can reuse evidence
-  while its inputs still match. Genuine defects use the repair path. If the
-  evidence cannot be obtained or the reconsideration fails to approve, close
-  incomplete. Record elapsed time, the disposition, candidate changes and any
-  later reversal.
-- On an authoritative `REQUEST_CHANGES` requiring a candidate repair, consume
-  the single substantive follow-up before one dedicated, consolidated configured
-  writer repair. First check that a code-review delivery remains. If all five
-  were used, report the final finding and stop before starting the repair.
-  Track the repair in `final_repair_round` and its code recheck in `code_round`.
-  Rerun invalidated focused checks and the aggregate
-  only when its actual inputs are invalidated. Require the single dedicated
-  retained code-review recheck to explicitly approve. Nonapproval, malformed
-  output, failed delivery or ambiguity ends incomplete. Refresh invalidated
-  conformance before the fresh verifier sees the repaired candidate, prior findings
-  and accepted fixes. Its nonapproval ends incomplete. There is no second
-  substantive follow-up after either path.
+For a scoped `REQUEST_CHANGES`, one automatic cycle is available even after
+five ordinary code calls. Check remaining capacity for the entire path first.
 
-If the final provider is unavailable, report whether waiting, an explicitly
-authorized prequalified profile within the remaining budget, or expressly
-permitted direct manager closure is available. Label direct closure as such.
-Only an authentic independent verdict can establish independent verification.
+- For an evidence dispute, keep the candidate and contract frozen. Give a
+  fresh verifier the original judgment, decisive corrected evidence and
+  still-current checks. This uses the conditional follow-up.
+- For a defect, consolidate one configured writer repair, rerun invalidated
+  checks and obtain one dedicated retained code recheck. Count it in
+  `final_recheck_round`, separately from `code_round`. Record the repair in
+  `final_repair_round`. After explicit recheck approval refresh conformance
+  and give a fresh verifier the candidate, findings, fixes and evidence.
+
+Nonapproval or failed delivery pauses automatic progression. The user may
+reopen a recheck, request more cycles or override the disposition. Archive
+each approved or closed cycle before the next, preserving unique request,
+reviewer, session, candidate, original verdict, evidence and charges even for
+identical bytes. Never reclassify a dedicated recheck.
+
+## Acceptance
+
+Only the user can directly accept with exceptions, including bypassing
+manager handoff. Verify writer quiescence, ownership, settled effects and
+the latest complete inspectable saved candidate against its base, paths,
+modes, deletions and hashes. Bind the decision to those exact bytes and
+consumed requests. Refresh changed main work before acceptance. For isolated
+drift disclose differences and require explicit saved-only confirmation.
+Never overwrite later edits or treat a waiver as proof of integrity.
+If no trustworthy version exists, offer inspection, cancellation or new
+planning with disclosed missing carryover. A changed policy identity requires
+a linked successor for further paid work. Keep the original record intact.
+
+Use “Accepted” for normal acceptance, “Accepted with exceptions” for
+disclosed departures, or “Accepted without independent verification” when
+independent verification is absent. Keep original negative, unavailable and
+missing results visible. Never infer a pass, approved lesson, qualification,
+integration or release from acceptance. Exceptions satisfy acceptance only.
+Keep the label visible to dependents. Preserve ordinary handoff requirements
+and downstream identity and integration checks.

@@ -35,6 +35,36 @@ class EvidenceTest(unittest.TestCase):
             "gaps": [],
         }
 
+    def test_decisions_preserve_unresolved_findings_and_missing_evidence(self) -> None:
+        decision = {
+            "id": "D1", "user": "owner", "instruction": "Accept this version despite F1",
+            "scope": "all remaining reviews", "revision": "snapshot-2", "reason": "known risk",
+            "gate": "acceptance", "outcome": "Accepted without independent verification",
+            "verdict": "REQUEST_CHANGES", "review_deliveries": 13, "review_cap": 13, "evidence": ["E1"],
+        }
+        self.ledger["decisions"] = [decision]
+        self.ledger["findings"] = [{"id": "F1", "disposition": "open"}]
+        self.ledger["evidence"][0]["status"] = "blocked"
+        report = check_ledger(self.project, self.ledger)
+        self.assertEqual(report["decisions"], [decision])
+        self.assertEqual(report["unresolved_findings"], ["F1"])
+        self.assertEqual(self.codes(report), {"unresolved_finding", "acceptance_gap"})
+        self.assertFalse(report["ledger_checks_passed"])
+
+    def test_decisions_validate_task_spend_and_explicit_grant(self) -> None:
+        grant = {
+            "id": "D1", "user": "owner", "instruction": "Allow 25 more reviews",
+            "scope": "retained reviewer", "revision": "plan-6", "reason": "new evidence",
+            "gate": "plan_review", "outcome": "extended", "verdict": "missing",
+            "evidence": [], "review_deliveries": 5, "extra_rounds": 25,
+        }
+        self.ledger["decisions"] = [grant]
+        self.assertTrue(check_ledger(self.project, self.ledger)["ledger_checks_passed"])
+        self.ledger["decisions"].append(dict(grant, id="D2", instruction="", evidence=["unknown"],
+                                             review_deliveries=0, review_cap=4, extra_rounds=True))
+        self.assertEqual(self.codes(check_ledger(self.project, self.ledger)),
+                         {"schema", "unknown_reference", "review_spend", "review_cap", "review_grant"})
+
     def codes(self, report: dict) -> set[str]:
         return {problem["code"] for problem in report["problems"]}
 

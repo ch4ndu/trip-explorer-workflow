@@ -1,5 +1,9 @@
 # Meaningful behavior testing
 
+Users may extend or waive recommended checks for a named candidate.
+Record omitted checks, failures and residual risk separately. A waiver
+cannot establish coverage, erase failures or authorize new test machinery.
+
 Apply this reference with the workflow’s installed coverage profile and
 expansion limits in every writer and accepted-finding repair prompt.
 Before selecting or expanding test machinery, apply the baseline’s

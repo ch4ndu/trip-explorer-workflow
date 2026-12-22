@@ -8,6 +8,17 @@ description: Run an opt-in engineering workflow with deterministic conditional E
 For an explicitly requested guidance audit, follow [the read-only audit entry](references/guidance-quality.md#guidance-drift-audit)
 and return its report; do not enter the engineering or role-preflight flow below.
 
+## User control
+
+Read the [progression policy](assets/progression-policy.json) and
+[user decisions](references/review-budgets.md#user-decisions) before planning or dispatch.
+Apply these rules throughout this skill and its references. Explicit user choices govern
+every advisory stage, including unavailable roles and final disposition.
+Record exceptions separately. Preserve launch, ownership and permission
+requirements for all work actually performed.
+
+## Preparation
+
 Before the first authorized task write, including a preflight record, report
 or prompt, the manager [prepares local storage](references/reports.md#first-use-storage)
 for the new or resumed task. Skip setup for read-only work.
@@ -62,7 +73,7 @@ without delegating or launching another Codex/agent process.
 2. Choose new-task planning or recover an existing grant under the
    [consent and resume contract](references/reports.md#consent-and-resume).
    Keep production work read-only until authorized.
-3. After independent review, present the reviewed revision, scope and verification
+3. After review or an explicit exception, present the revision, scope and verification
    limits and ask once: “Approve and implement revision N within this scope?”
    A clear affirmative authorizes the exact plan, writer, integration and
    ordinary in-scope checks and repairs. Honor an explicit existing grant on
@@ -80,15 +91,16 @@ without delegating or launching another Codex/agent process.
 
 ## Configured roles
 
-Fail closed rather than substituting an unavailable adapter, provider, model,
-effort, authority, or session mode.
+Block dispatch if the selected adapter, provider, model, effort, authority
+or session mode is unavailable. Offer the user a qualified alternative or
+an explicit exception for the affected work.
 
 | Role | Required authority | Required session | Purpose |
 | --- | --- | --- | --- |
 | Explorer | `read-only` | `retained` | Conditional repository evidence specialist, retained only while an activated uncertainty remains open. |
-| Plan reviewer | `read-only` | `retained` | Up to five plan-review deliveries per task. |
+| Plan reviewer | `read-only` | `retained` | Five automatic plan reviews per task. |
 | Implementer/fixer | `workspace-write` | `retained` | One writer per independent exact-ownership lane; never integration or completion owner. |
-| Code reviewer | `read-only` | `retained` | Up to five code-review deliveries per task, including final repair. |
+| Code reviewer | `read-only` | `retained` | Five ordinary reviews plus a separate conditional final recheck. |
 | Final verifier | `read-only` | `fresh` | Fresh verifier of the frozen final candidate. |
 
 Use the exact user-selected profile for each role. The same provider/model may
@@ -96,7 +108,7 @@ serve several roles only through distinct logical sessions. A final verifier
 never resumes another role. Read-only prompts prohibit edits, write-producing
 commands, builds, tests, generators, Git/config mutation, workflow invocation,
 and delegation; the adapter must enforce read-only authority rather than rely
-on prose alone. Missing or mismatched capability is a blocking gate.
+on prose alone. Missing or mismatched capability blocks that launch.
 
 Never inspect while a writer is active.
 
@@ -126,9 +138,9 @@ counters, findings, ownership, and authoritative context.
 Use [review budgets and dispositions](references/review-budgets.md) for plan,
 code, and final review. Count deliveries (including ambiguity) separately from
 substantive assessments and closure. Plan review and code review each allow
-up to five deliveries per task without round-by-round permission. Count a
-delivered infrastructure replacement against the corresponding review budget
-and a final-repair code recheck against the code-review budget. Never relaunch
+five automatic deliveries per task without round-by-round permission.
+Stop on approval. Count dedicated final rechecks separately. Charge every
+delivered or ambiguous review against any user task cap. Never relaunch
 an ambiguous attempt.
 
 Use one ignored [task report](references/reports.md#durable-context-timing-and-acceptance)
@@ -142,7 +154,7 @@ completion messages into the conversation. For optional helpers see
 
 ## Deterministic Explorer activation
 
-Explorer is conditional, never a routine relay. Read [the activation reference](references/explorer-activation.md), complete its census, and launch only under its planning, rescue, or final conditions.
+By default Explorer is conditional, never a routine relay. Read [the activation reference](references/explorer-activation.md), complete its census, and launch only under its planning, rescue, or final conditions.
 Otherwise record `Explorer not invoked`. Never request routine capsules,
 post-wave deltas, or repair checks; apply the reference's output, measurement,
 retention, and second-rescue approval rules to every invocation.
@@ -195,8 +207,9 @@ retention, and second-rescue approval rules to every invocation.
    change.
 6. Include the baseline [review questions](references/engineering-baseline.md#role-handoffs-and-review) in the reviewer handoff. Have the retained plan reviewer return exactly `APPROVED`,
    `REQUEST_CHANGES`, or `NEEDS_REWORK`. Preserve every finding/disposition and
-   repeat focused rechecks after consolidated revisions until approval or the
-   five-delivery limit. Only after approval, apply the combined consent decision
+   repeat focused rechecks after consolidated revisions until approval or
+   exhaustion of the current allowance. If unresolved, present user choices. After
+   approval or explicit override, apply the combined consent decision
    under Entry and authority.
 
 ## Authorized implementation and review
@@ -246,7 +259,7 @@ retention, and second-rescue approval rules to every invocation.
    Consolidate accepted findings
    into one repair batch, parallelizing only still-disjoint ownership, then run
    focused invalidated checks through the build owner and give the same reviewer
-   a retained recheck. Repeat within the five-delivery task budget when
+   a retained recheck. Repeat within the current task allowance when
    accepted in-scope findings remain. Stop on approval. Repeated findings that
    expose disputed ownership, design or product tradeoffs return to the affected
    plan decision before another repair.
@@ -271,24 +284,22 @@ complete the approved measurement and restoration checks and proceed to step 3.
 2. Launch the configured fresh exact final verifier with authoritative frozen
    candidate evidence, installed preflight match and enforced read-only
    authority. Use the [three-verdict prompt and disposition rules](references/review-budgets.md#verdicts-and-final-disposition)
-   for every pass. Limit the final lineage to **three total attempts including
-   ambiguity**, with at most **one confirmed terminal infrastructure
-   replacement** and **one substantive follow-up** (evidence reconsideration
-   or repair). A dedicated final-repair code recheck must explicitly approve;
-   ambiguity or nonapproval ends incomplete.
+   for every pass. One initial review and one conditional fresh follow-up
+   are automatic. A repair includes a separate retained code recheck.
+   Return unresolved decisions to the user.
 3. The manager rereads request/plan/diff, traces every requested behavior and
    platform, consumes fresh evidence, and runs only missing/invalidated
    configured dimensions. Apply project documentation policy and separate
    request verification, builds, tests, manual/device evidence, docs, and risk.
    Use [explanation guidance](references/guidance-quality.md#explanations-the-user-can-assess); show accepted requirements,
    delivered behavior, evidence type, and uncertainty from existing records.
-4. The manager alone declares completion. Stop at verified implementation by
+4. The manager owns ordinary completion. Record direct user acceptance separately. Stop at verified implementation by
    default. Require separate authority for Git integration or release.
 5. Report an implementer-quality assessment from observed ownership, review rounds,
    finding severity/repetition, repair regressions, manager corrections,
    documentation compliance, and retained-context behavior. Classify corrections
    using [correction guidance](references/guidance-quality.md#corrections-and-durable-lessons) before treating them as failures.
 
-Stop for unavailable exact roles, unresolved decisions, unsafe ownership,
-exhausted review budgets, failed dedicated repair, unresolved verification, or
-new destructive/external/device/fixture authority.
+Pause affected work for unsafe ownership or missing authority. Present
+[user decisions](references/review-budgets.md#user-decisions) for unavailable
+roles, exhausted allowances, failed repairs or unresolved verification.

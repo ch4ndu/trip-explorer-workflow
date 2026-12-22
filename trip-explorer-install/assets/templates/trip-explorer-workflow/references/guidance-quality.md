@@ -162,6 +162,11 @@ difficult. Avoid unchanged retries; retain existing rescue and retry limits.
 
 ## Completion criteria and review scope
 
+Apply [user decisions](review-budgets.md#user-decisions) to every advisory
+step. Explain the effect of skipping an unavailable role or accepting open
+findings. Keep user acceptance distinct from independent approval and
+exclude unsupported claims from lessons and role assessments.
+
 Apply the baseline’s [complexity review criteria](engineering-baseline.md#role-handoffs-and-review)
 within existing reviews. Findings need a concrete consequence and a simpler
 behavior-preserving alternative; this does not authorize unrelated cleanup.

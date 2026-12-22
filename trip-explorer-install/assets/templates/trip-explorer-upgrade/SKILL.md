@@ -186,6 +186,13 @@ existing drift checks and approval boundaries.
 
 ## Apply and validate
 
+For 0.17.0 verify `trip-explorer-workflow/assets/progression-policy.json`
+against the trusted package before and after activation. Include its digest
+in the incoming inventory and base manifest. Resolve any local conflict
+explicitly. Keep old reports, decisions, role bindings and charges. Continue
+existing tasks on their recorded terms until explicit adoption between calls.
+Carry only remaining allowances and verify current profiles before new work.
+
 After approval, assemble the complete candidate in staging, validate it, then
 move package-owned files into place. Record the new base and manifest only
 after the active package is coherent. Do not mutate `AGENTS.md`. Preserve the

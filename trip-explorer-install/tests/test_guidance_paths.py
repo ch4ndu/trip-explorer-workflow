@@ -36,8 +36,27 @@ class GuidancePathsTest(unittest.TestCase):
             output = project / ".local/trip-explorer/preview"
             base = project / ".agents/trip-explorer/base" / report["version"]
             create_preview(project, output, new_base=base, target_version="999.0.0")
+            policy = "skills/trip-explorer-workflow/assets/progression-policy.json"
+            self.assertEqual((output / "proposed" / policy).read_bytes(), (base / policy).read_bytes())
             self.assertEqual((output / "snapshot/guidance/docs/nested/guide.md").read_text(),
                              "Retain directory guidance")
+
+    def test_progression_policy_drift_blocks_same_version_install(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            fixture = package_fixtures.PackageTest()
+            project = fixture.project(root)
+            files = fixture.role_files(root)
+            first = fixture.install(project, files)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            policy = project / ".agents/skills/trip-explorer-workflow/assets/progression-policy.json"
+            policy.write_text("{}")
+            report, _ = inspect_installation(project)
+            self.assertTrue(report["base_matches_manifest"])
+            errors = {item["code"] for item in report["checks"] if item["severity"] == "error"}
+            self.assertIn("installation.policy", errors)
+            self.assertNotEqual(fixture.install(project, files).returncode, 0)
+            self.assertEqual(policy.read_text(), "{}")
 
     def test_directory_guidance_is_valid_without_hashing_its_contents(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
