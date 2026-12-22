@@ -197,7 +197,10 @@ object contains `project` (absolute root), `invocation_id`, `role`, `profile`,
 `provider`, `adapter`, `model`, `reasoning_effort`, `service_tier`, `authority`,
 `session`, `resume_session`, `completion_file` and `result_file`. Use JSON null
 for unset effort, tier or resume. Hash the file and keep the digest in the
-report. Verify it before waiting and on resume.
+report. Verify it before waiting and on resume. Follow the
+[direct launch contract](cmux-recovery.md#direct-launch-and-approval-reuse)
+between preparation and verification. Never combine either with the
+privileged command.
 
 ```sh
 python3 "$BIN/run_report.py" --project . --expect "$expect" --wait-seconds 600 --format json

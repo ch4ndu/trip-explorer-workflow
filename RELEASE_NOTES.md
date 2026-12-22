@@ -1,3 +1,13 @@
+# 0.16.1
+
+- Launch CLI roles directly with a stable argument order so supporting
+  hosts can reuse a narrowly scoped approval across calls and resumes.
+  Keep preparation, digest checks and logging separate. Reject repeated
+  scope options and preserve native trust prompts and review gates.
+- Keep the cmux manager on the left and open role tabs in one shared
+  right split. Concurrent launches coordinate split creation. A retained
+  role can reuse its own idle tab after the observer verifies its location.
+
 # 0.16.0
 
 - Run with explicitly selected global profiles and qualified adapters in

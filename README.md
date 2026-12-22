@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.16.0-blue)
+![Version](https://img.shields.io/badge/version-0.16.1-blue)
 
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
@@ -828,7 +828,7 @@ previous process has exited. The runner never selects the latest session.
   A file left at the requested path may belong to another invocation. Zero provider exit without a nonempty
   result is a failure; a receipt is evidence, never an approval verdict.
 
-Claude's role pane now looks like this (illustrative paths and messages):
+Claude's role tab looks like this (illustrative paths and messages):
 
 ```text
 [Claude session] <UUID> | model: <selected model>
@@ -911,16 +911,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.16.0
+mkdir -p .local/trip-explorer/upgrade-source/0.16.1
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.16.0/
+      .local/trip-explorer/upgrade-source/0.16.1/
 ```
 
-Replace `0.16.0` with the version you actually downloaded. Then invoke the
+Replace `0.16.1` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -946,10 +946,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.16.0
+  --candidate .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.16.1
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -967,8 +967,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.16.0/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.16.0/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.16.1/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.16.1/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -987,9 +987,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.16.0.zip
+  --output .local/dist/trip-explorer-workflow-0.16.1.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.16.0.zip
+  --verify .local/dist/trip-explorer-workflow-0.16.1.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -1001,8 +1001,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.16.0/`, then give the extracted
-`trip-explorer-workflow-0.16.0/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.16.1/`, then give the extracted
+`trip-explorer-workflow-0.16.1/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
@@ -1055,6 +1055,28 @@ canonical forms without requiring Python. Older missing or alias-only evidence i
 host-managed, and custom CLIs are not executed for an assumed version flag.
 Exit codes are `0` healthy, `1` errors, and `2` unverified evidence. The doctor
 does not repair or rewrite project state.
+
+### Reuse host approval for CLI roles
+
+Every managed launch and retained resume must follow the installed
+[direct launch contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/cmux-recovery.md#direct-launch-and-approval-reuse).
+Prepare expectations first. Submit just the installed launcher with literal
+arguments. Check digests, wait, verify receipts and handle logs separately.
+Shell wrappers containing per-call IDs or filenames defeat prefix reuse.
+
+For a trusted global installation the narrow reusable prefixes are
+
+```text
+python3 {bin}/cmux_observer.py launch --project {project} --global-state {state} --workspace {workspace} --role {role}
+python3 {bin}/cmux_role_runner.py --project {project} --global-state {state} --role {role}
+```
+
+Resolve placeholders before submission. Project installations omit the state
+pair. Keep the invocation UUID, file arguments, resume ID and optional surface
+after the prefix. Only offer the prefix for the active route and role.
+Host permission never replaces native trust, role restrictions, plan consent
+or review gates. Verify reuse against host approval evidence and account for
+remaining prompts by cause.
 
 ### Inspect saved runs and usage
 
@@ -1131,14 +1153,16 @@ package retains optional helpers for maintainers and hosts that want:
 
 - deterministic package and installed-state validation;
 - structured custom/built-in CLI role projection; or
-- optional cmux panes showing AGY's final response, Codex's ordinary console and Claude's public
+- optional cmux tabs showing AGY's final response, Codex's ordinary console and Claude's public
   activity events.
 
 The cmux mode defaults to `auto`. Diagnose blocked access using the
 [recovery contract](trip-explorer-install/assets/templates/trip-explorer-workflow/references/cmux-recovery.md)
 before selecting direct invocation. Visibility never decides workflow completion.
-Role panes are passive observation surfaces; the user continues interacting
-with the manager. cmux does not own workflow state.
+The manager stays on the left. TRIP creates one split on the right and opens
+each role in a separate terminal tab there without taking focus. A retained
+role can reuse its own idle tab. If the layout is ambiguous, TRIP leaves it
+alone. The manager continues to own workflow state.
 
 The optional `scripts/install.py` helper is deliberately non-interactive. It
 accepts only already-approved project configuration, adapters, and successful

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 from pathlib import Path
 
@@ -158,7 +159,7 @@ class PackageTest(unittest.TestCase):
                 "#!/usr/bin/env python3\nimport json, os, pathlib, sys\n"
                 "if sys.argv[1:] == ['--version']: print('1.5.30'); sys.exit(0)\n"
                 "pathlib.Path(os.environ['ARGS']).write_text(json.dumps(sys.argv[1:]))\n"
-                f"print(json.dumps(dict(conversation_id='{session}', status='SUCCESS', response='DONE', debug='private')))\n"
+                f"print(json.dumps(dict(conversation_id='{session}', status='SUCCESS', response='DONE', debug='AGY_PRIVATE_DEBUG')))\n"
             )
             exe.chmod(0o755)
             adapter = dict(adapters["adapters"]["codex-cli"], builtin="agy", provider="google", executable=str(exe))
@@ -192,7 +193,7 @@ class PackageTest(unittest.TestCase):
                     self.assertFalse(captured.exists() or output.exists())
                     self.assertEqual(record["delivery_state"], "pre-dispatch-failed")
                     return
-                self.assertNotIn("private", result.stdout + receipt.read_text())
+                self.assertNotIn("AGY_PRIVATE_DEBUG", result.stdout + receipt.read_text())
                 self.assertEqual(record["native_session_id"], session)
                 self.assertEqual(record["result_sha256"], hashlib.sha256(b"DONE").hexdigest())
                 self.assertEqual(output.read_text(), "DONE")
@@ -456,9 +457,14 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(json.loads(receipt.read_text())["native_session_id"], args[args.index("--session-id") + 1])
             self.assertEqual(result.read_text(), "APPROVED\n")
 
-    def runner_fixture(self, root: Path, provider: str, body: str, *, role: str | None = None) -> tuple[list[str], dict[str, str], Path, Path]:
+    def runner_fixture(self, root: Path, provider: str, body: str, *, role: str | None = None,
+                       install: bool = False) -> tuple[list[str], dict[str, str], Path, Path]:
         project = self.project(root)
-        self.installed_role_state(project, self.role_files(root))
+        if install:
+            installed = self.install(project, self.role_files(root))
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+        else:
+            self.installed_role_state(project, self.role_files(root))
         runtime = project / ".local/trip-explorer/test"
         runtime.mkdir(parents=True)
         prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
@@ -835,6 +841,94 @@ class PackageTest(unittest.TestCase):
             config["profiles"]["claude-final"]["service_tier"] = "priority"
             self.assertTrue(any("does not support service_tier" in issue for issue in validate_role_configuration(config, adapters, preflight)))
 
+    def test_approved_launch_scope_cannot_be_overridden_by_trailing_flags(self) -> None:
+        for launcher in (["cmux_role_runner.py"], ["cmux_observer.py", "launch", "--workspace", "workspace:7"]):
+            scope = ["--project", "/project", "--global-state", "/state", "--role", "code_reviewer"]
+            suffix = ["--prompt-file", "/prompt", "--result-file", "/result", "--completion-file", "/receipt"]
+            overrides = ["--role=implementer", "--project=/other", "--global-state=/other"]
+            if "launch" in launcher:
+                overrides.append("--workspace=workspace:8")
+            for override in overrides:
+                with self.subTest(launcher=launcher, override=override):
+                    run = command(str(SCRIPTS / launcher[0]), *launcher[1:], *scope, *suffix, override)
+                    self.assertEqual(run.returncode, 2, run.stderr)
+                    self.assertIn("launch scope cannot be specified twice", run.stderr)
+
+    def test_installed_launch_prefix_survives_two_starts_and_retained_resume(self) -> None:
+        import cmux_observer
+
+        def render(template, values, global_mode):
+            if not global_mode:
+                template = template.replace(" --global-state {state}", "")
+            if not values["session"]:
+                template = template.replace(" --resume-session {session}", "").replace(" --surface {surface}", "")
+            return [token.format(**values) for token in template.split()]
+
+        def pane_command(visible):
+            reply = subprocess.CompletedProcess([], 0, "OK surface:3", "")
+            with patch.object(sys, "argv", visible[1:]), patch.object(cmux_observer, "__file__", visible[1]), \
+                    patch.dict(os.environ, PYTHON="python3"), patch.object(cmux_observer, "result", return_value=0), \
+                    patch.object(cmux_observer, "role_surface", return_value=("pane:2", "surface:3")), \
+                    patch.object(cmux_observer, "available", return_value=("cmux", None)), \
+                    patch.object(cmux_observer, "cmux_command", return_value=reply) as calls:
+                self.assertEqual(cmux_observer.main(), 0)
+            sent, = [call.args[-1] for call in calls.call_args_list if call.args[1] == "send"]
+            return shlex.split(sent)
+
+        with tempfile.TemporaryDirectory(prefix="TRIP launch ") as temporary:
+            root = Path(temporary).resolve()
+            _, env, _, receipt = self.runner_fixture(root, "claude", "final('Assessment')\n", install=True)
+            project = root / "project"
+            binary = project / ".agents/trip-explorer/bin"
+            skill = project / ".agents/skills/trip-explorer-workflow"
+            self.assertIn("cmux-recovery.md#direct-launch-and-approval-reuse", (skill / "SKILL.md").read_text())
+            # Exercise the installed manager-facing commands, not just the provider subprocess.
+            guide = (skill / "references/cmux-recovery.md").read_text()
+            observer, runner = [line for line in guide.splitlines() if line.startswith("python3 {bin}/cmux_")]
+            workspace = "workspace:7"
+            role = "code_reviewer"
+            sessions = []
+            for index in range(3):
+                session = sessions[0] if index == 2 else None
+                invocation = str(uuid.uuid4())
+                task = receipt.parent / invocation
+                task.mkdir()
+                prompt, result, completion = task / "prompt's text", task / "result", task / "receipt"
+                prompt.write_text("Review this fixture.")
+                values = dict(bin=binary, project=project, state=root / "trusted state", workspace=workspace,
+                              role=role, uuid=invocation, prompt=prompt, result=result, completion=completion,
+                              session=session, surface="surface:3")
+                tail = ["--invocation-id", invocation, "--prompt-file", str(prompt),
+                        "--result-file", str(result), "--completion-file", str(completion)]
+                if session:
+                    tail.extend(("--resume-session", session))
+                for global_mode in (True, False):
+                    scope = ["--project", str(project)]
+                    if global_mode:
+                        scope.extend(("--global-state", str(values["state"])))
+                    direct = render(runner, values, global_mode)
+                    visible = render(observer, values, global_mode)
+                    self.assertEqual(direct, ["python3", str(binary / "cmux_role_runner.py"), *scope,
+                                              "--role", role, *tail])
+                    self.assertEqual(visible, ["python3", str(binary / "cmux_observer.py"), "launch", *scope,
+                                               "--workspace", workspace, "--role", role, *tail]
+                                     + (["--surface", "surface:3"] if session else []))
+                    self.assertEqual(pane_command(visible), direct)
+
+                # Execute one delivery per attempt with the installed project runner and local provider.
+                expected = dict(project=str(project), role=role, profile="claude-review", provider="anthropic",
+                                adapter="claude-cli", model="reviewer", reasoning_effort="max", service_tier=None,
+                                authority="read-only", session="retained", resume_session=session,
+                                invocation_id=invocation, result_file=str(result), completion_file=str(completion))
+                run = subprocess.run(render(runner, values, False), cwd=project, env=env,
+                                     capture_output=True, text=True, timeout=10)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                row = run_report.inspect_attempt(expected)
+                self.assertEqual((row["exit_code"], row["artifact"]), (0, "verified"))
+                sessions.append(json.loads(completion.read_text())["native_session_id"])
+            self.assertNotEqual(sessions[0], sessions[1])
+            self.assertEqual(sessions[0], sessions[2])
+
     def test_cmux_launch_forwards_role_and_identity_without_notice(self) -> None:
         import argparse
         import cmux_observer
@@ -850,18 +944,20 @@ class PackageTest(unittest.TestCase):
                                           resume_session=resume, invocation_id=invocation, global_state=Path("/global state"))
                 with self.subTest(role=role, surface=surface), patch.object(
                     cmux_observer, "cmux_command", return_value=subprocess.CompletedProcess([], 0, "OK surface:3", "")
-                ) as call, patch("cmux_observer.subprocess.run") as probe:
+                ) as call, patch("cmux_observer.subprocess.run") as probe, patch(
+                    "cmux_observer.role_surface", return_value=("pane:2", surface or "surface:3")
+                ) as select:
                     probe.return_value.stdout = "--invocation-id --global-state"
                     self.assertEqual(cmux_observer.launch(args, "cmux"), 0)
                     commands = [value.args[1:] for value in call.call_args_list]
-                    self.assertEqual([cmd[0] for cmd in commands],
-                                     ([] if surface else ["new-pane"]) + ["rename-tab", "send", "send-key"])
+                    select.assert_called_once_with("cmux", args.workspace, surface)
+                    self.assertEqual([cmd[0] for cmd in commands], ["rename-tab", "send", "send-key"])
                     self.assertEqual(commands[-2][1:5], ("--workspace", args.workspace, "--surface", surface or "surface:3"))
                     delivered = shlex.split(commands[-2][-1])
                     self.assertEqual(delivered[2:], [
-                        "--role", role, "--project", str(args.project.resolve()), "--prompt-file", "/prompt",
+                        "--project", str(args.project.resolve()), "--global-state", str(args.global_state),
+                        "--role", role, "--invocation-id", invocation, "--prompt-file", "/prompt",
                         "--result-file", "/result", "--completion-file", "/receipt",
-                        "--invocation-id", invocation, "--global-state", str(args.global_state),
                     ] + (["--resume-session", session] if resume else []))
 
     def test_cmux_launch_preserves_in_runtime_symlink_paths_for_runner_rejection(self) -> None:
@@ -883,7 +979,8 @@ class PackageTest(unittest.TestCase):
                                           completion_file=receipt, resume_session=None)
                 path = alias / getattr(args, field).name
                 setattr(args, field, path)
-                with patch.object(cmux_observer, "cmux_command", return_value=subprocess.CompletedProcess([], 0, "", "")) as call:
+                with patch.object(cmux_observer, "cmux_command", return_value=subprocess.CompletedProcess([], 0, "", "")) as call, \
+                        patch.object(cmux_observer, "role_surface", return_value=("pane:2", args.surface)):
                     self.assertEqual(cmux_observer.launch(args, "cmux"), 0)
                 send = next(value.args for value in call.call_args_list if value.args[1] == "send")
                 delivered = shlex.split(send[-1])

@@ -24,7 +24,7 @@ from typing import Callable, Iterator
 sys.dont_write_bytecode = True
 from agy_cli import agy_command, run_agy
 from claude_console import run_claude, terminal_text
-from cmux_observer import WORKSPACE_ID_PATTERN, absolute_state_root
+from cmux_observer import LaunchScope, WORKSPACE_ID_PATTERN, absolute_state_root
 from role_config import is_antigravity, ROLE_REQUIREMENTS, validate_role_configuration
 from runtime_storage import reject_tracked, repository, unignored
 from run_report import RESERVED_ROOT_NAMES, RUNNER_STAGING, RuntimeStatus, atomic_json, canonical_uuid, status_path, unknown_usage
@@ -214,9 +214,9 @@ def custom_command(executable: str, adapter: dict[str, object], profile: dict[st
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--role", choices=tuple(ROLE_REQUIREMENTS), required=True)
-    parser.add_argument("--project", type=Path, required=True)
-    parser.add_argument("--global-state", type=absolute_state_root)
+    parser.add_argument("--role", action=LaunchScope, choices=tuple(ROLE_REQUIREMENTS), required=True)
+    parser.add_argument("--project", action=LaunchScope, type=Path, required=True)
+    parser.add_argument("--global-state", action=LaunchScope, type=absolute_state_root)
     parser.add_argument("--prompt-file", type=Path, required=True)
     parser.add_argument("--result-file", type=Path, required=True)
     parser.add_argument("--completion-file", type=Path, required=True)

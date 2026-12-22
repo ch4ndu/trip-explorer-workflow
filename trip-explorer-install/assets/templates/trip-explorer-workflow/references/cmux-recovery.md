@@ -37,6 +37,60 @@ is insufficient when multiple tasks share a workspace.
 For a targeted wait, prepare [exact role results](maintenance.md#exact-role-results)
 before launch. In global mode use the trusted observer and explicit state.
 
+## Direct launch and approval reuse
+
+1. In the ordinary sandbox, prepare the prompt and [exact role expectations](maintenance.md#exact-role-results),
+   reserve unused paths and a new invocation UUID, and record the expectation
+   digest. Resolve the installed launcher and all absolute paths here.
+2. Submit **one direct command** from the project root. Use the host's working
+   directory field. Request host execution only when needed. Use the argument
+   order below for initial calls, repairs, replacements and retained resumes.
+3. Separately, in the sandbox, check the expectation digest, block on the
+   original process or exact receipts, validate identity, dispatch, exit,
+   session and result digest, then record the outcome and handle logs.
+   Only the runner writes status and atomic completion receipts.
+
+These are argument templates. Replace each brace expression with a literal
+value before submission. Keep each path one argument even with spaces.
+`{bin}` is the trusted absolute installed helper directory. Use the observer
+when cmux is active and the runner only on the established direct route.
+
+```text
+python3 {bin}/cmux_observer.py launch --project {project} --global-state {state} --workspace {workspace} --role {role} --invocation-id {uuid} --prompt-file {prompt} --result-file {result} --completion-file {completion} --resume-session {session} --surface {surface}
+python3 {bin}/cmux_role_runner.py --project {project} --global-state {state} --role {role} --invocation-id {uuid} --prompt-file {prompt} --result-file {result} --completion-file {completion} --resume-session {session}
+```
+
+Omit the entire `--global-state` pair only in project mode. Omit
+`--resume-session` unless resuming the verified native session of the same
+retained role, profile and lane after exit. Omit `--surface` unless reusing
+that role's verified idle tab. Keep any explicit observer `--mode on` before
+`launch` consistently. Settle the route before requesting approval.
+
+Use an argv array where available. For a command-string host, quote individual
+literal arguments only. Never wrap the request in `/bin/zsh -lc`, another
+shell, inline code or a task script. No shell variables, substitutions,
+environment assignments, chaining, pipes, redirects, `tee` or log tails.
+The observer's internal quoted pane delivery stays inside the observer.
+
+When the host supports prefix approval, offer only the fixed tokens from
+`python3` through **`--role {role}` inclusive** for the selected installation,
+project, state and (for cmux) workspace. Stop before `--invocation-id`.
+Keep other roles, observer actions and installations separate. Never request
+a blanket interpreter, shell, cmux or provider rule. The launchers reject
+repeated project, state, workspace or role options. A host prefix matches
+leading tokens only. It cannot enforce the remaining arguments or make a
+mutable launcher trustworthy. Preserve native prompts for untrusted code or hosts
+without suitable reuse. Never edit policy, weaken isolation or bypass denial.
+Command permission grants no role authority, review verdict or task consent.
+
+To verify reuse on a supporting host, observe the saved rule or approval event
+for two authorized starts and one retained resume with three distinct IDs and
+paths. Check the actual matched prefix and repeat prompts. Record the host,
+route, initial grant, repeats and cause of each remaining prompt (changed
+scope, command drift, one-shot policy, native trust or workflow decision).
+Report unknown causes as unknown. Matching argv or successful receipts alone
+cannot prove host reuse. Never create extra review deliveries for this check.
+
 ## Manager notifications
 
 Only the manager asks for attention. Use the manager host's existing alert
@@ -46,7 +100,7 @@ and its request for input into one message. On resume, check the task report
 before repeating a request or outcome. Keep routine progress in the manager's
 status, progress bar and logs.
 
-Leave role panes visible. Never pass `--notify-workspace` on managed launches,
+Leave role tabs open. Never pass `--notify-workspace` on managed launches,
 including direct fallback, repairs and resumes. Never send role notices to
 the manager pane. Wait for the original result and receipt in the active turn.
 If the manager exits, reconcile those records once on resume.
@@ -71,19 +125,31 @@ Before selecting the cmux route, follow [access and workspace recovery](#cmux-ac
 run the read-only probe, resolve permitted host access, and preserve the explicit
 originating workspace. Missing terminal context must not create a workspace.
 
-Use one cmux workspace with the manager pane plus one unfocused plain terminal
-pane per active role. Launch each role through `cmux_observer.py launch`, which
-runs `cmux_role_runner.py`. Codex retains the selected provider's ordinary console.
+Keep the manager on the left and all roles in one shared right split.
+Launch each role through `cmux_observer.py launch`, which runs
+`cmux_role_runner.py`. The observer checks the exact workspace layout before
+each launch. It splits right once when the manager is alone. With two
+side-by-side panes it opens a new plain terminal tab in the right pane,
+regardless of focus. It requests no focus change. Record the returned
+`pane` and each role's separate `surface` in the ledger.
+
+For a missing or ambiguous layout, a stale tab or a failed tab creation,
+leave existing terminals alone. Never create another split as a workaround.
+An explicit `delivery: not-started` for `role-tab-unavailable` means no role
+command was sent. Apply normal recovery rules before using the direct route.
+Never duplicate an ambiguous send.
+
+Codex retains the selected provider's ordinary console.
 Claude uses `--output-format stream-json --verbose` with `claude_console.py` to
 display public text/tool events as they arrive; save only its final result text.
 Never display/store private reasoning or replace events with generated summaries.
 Do not inject extra Git status/diff commands or launch a second display agent.
 
-Keep user interaction and authority decisions in the manager pane. Role panes
+Keep user interaction and authority decisions in the manager pane. Role tabs
 are passive observation surfaces by convention; do not add input locks, key
 interception, or custom terminal security. Report links follow [reports.md](reports.md);
 otherwise never open previews and never call `cmux markdown` or `cmux diff`.
-Leave completed panes and their scrollback open for inspection.
+Leave completed tabs and their scrollback open for inspection.
 
 Store each role prompt, final response and completion receipt under the active
 ignored `.local/trip-explorer/<context_id>/` runtime on unique paths. Only the
@@ -138,9 +204,10 @@ ambiguous. Legacy receipts keep their established status but lack these
 delivery observations. Consult [review budgets](review-budgets.md) for the
 separate assessment and replacement decisions.
 
-Reuse a role pane only after the prior process exits and only through `cmux_observer.py launch
---surface`. Never send prompt, correction, stop or follow-up prose directly to
-the pane. The shell could execute it after the process exits. Keep writers
+Reuse a role's exact terminal tab only after the prior process exits and only
+through `cmux_observer.py launch --surface`. The tab must still belong to the
+right pane. Never send prompt, correction, stop or follow-up prose directly to
+the tab. The shell could execute it after the process exits. Keep writers
 and inspectors separate. Resolve an already-held serial lease before starting
 nested work. cmux never owns workflow state.
 

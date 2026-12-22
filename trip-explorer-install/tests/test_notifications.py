@@ -8,13 +8,67 @@ import sys
 import tempfile
 import unittest
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from cmux_observer import WORKSPACE_ID_PATTERN, available, launch, notify_completion, parse_workspace, start, main
+from cmux_observer import WORKSPACE_ID_PATTERN, available, launch, notify_completion, parse_workspace, role_surface, start, main
 import run_report
 import test_package as fixtures
+
+
+class RoleLayoutTest(unittest.TestCase):
+    def setUp(self):
+        self.left = "11111111-1111-4111-8111-111111111111"
+        self.right = "22222222-2222-4222-8222-222222222222"
+        self.workspace = dict(id="33333333-3333-4333-8333-333333333333", ref="workspace:7",
+                              layout={"pane": {"id": self.left}}, panes=[{"id": self.left}])
+        self.tabs = []
+
+    def cmux(self, binary, *args, workspace):
+        self.assertEqual(workspace, "workspace:7")
+        self.assertEqual(args[:3], ("--json", "--id-format", "both"))
+        self.assertEqual(args[-2:], ("--workspace", workspace))
+        if args[3] == "tree":
+            data = {"windows": [{"workspaces": [self.workspace]}]}
+        else:
+            if not self.tabs:
+                self.assertEqual(args[3:6], ("new-pane", "--direction", "right"))
+                self.workspace["layout"] = dict(direction="horizontal", children=[
+                    {"pane": {"id": self.left}}, {"pane": {"id": self.right}}])
+                # Pane enumeration and current focus do not determine layout order.
+                self.workspace["panes"].insert(0, dict(id=self.right, surfaces=self.tabs, focused=True))
+            else:
+                self.assertEqual(args[3:6], ("new-surface", "--pane", self.right))
+            self.assertEqual(args[6:-2], ("--type", "terminal", "--focus", "false"))
+            ref = f"surface:{len(self.tabs) + 2}"
+            self.tabs.append(dict(id=f"tab-{ref}", ref=ref, type="terminal"))
+            data = dict(workspace_id=self.workspace["id"], workspace_ref=workspace, type="terminal",
+                        pane_id=self.right, surface_ref=ref)
+        return subprocess.CompletedProcess([], 0, json.dumps(data), "")
+
+    def test_parallel_launches_share_one_right_split_and_resume_only_the_named_tab(self):
+        with patch("cmux_observer.cmux_command", side_effect=self.cmux) as calls:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                starts = list(pool.map(lambda _: role_surface("cmux", "workspace:7", None), range(2)))
+            self.assertCountEqual(starts, [(self.right, "surface:2"), (self.right, "surface:3")])
+            self.assertEqual(role_surface("cmux", "workspace:7", "surface:2"), (self.right, "surface:2"))
+            self.assertEqual([call.args[4] for call in calls.call_args_list],
+                             ["tree", "new-pane", "tree", "new-surface", "tree"])
+
+    def test_unsafe_layout_or_stale_resume_stops_before_delivery(self):
+        with patch("cmux_observer.cmux_command", side_effect=self.cmux) as calls, \
+                patch("cmux_observer.result", return_value=0) as report:
+            role_surface("cmux", "workspace:7", None)
+            self.tabs[0]["type"] = "browser"
+            for surface in ("surface:1", "surface:2", "surface:99", None):
+                if surface is None:
+                    self.workspace["layout"]["direction"] = "vertical"
+                calls.reset_mock()
+                launch(Namespace(workspace="workspace:7", surface=surface), "cmux")
+                self.assertEqual(report.call_args.kwargs["delivery"], "not-started")
+                self.assertEqual([call.args[4] for call in calls.call_args_list], ["tree"])
 
 
 class CompletionNoticesTest(unittest.TestCase):
@@ -33,7 +87,7 @@ class CompletionNoticesTest(unittest.TestCase):
                 env["TRIP_CMUX"] = "off"
                 with patch.dict(os.environ, PYTHON=sys.executable, TRIP_CMUX="off"), patch(
                     "cmux_observer.cmux_command", return_value=subprocess.CompletedProcess([], 0)
-                ) as calls:
+                ) as calls, patch("cmux_observer.role_surface", return_value=("pane:2", args.surface)):
                     self.assertEqual(launch(args, "cmux"), 0)
                 send = next(call.args for call in calls.call_args_list if call.args[1] == "send")
                 run = subprocess.run(shlex.split(send[-1]), env=env, capture_output=True, text=True, timeout=10)

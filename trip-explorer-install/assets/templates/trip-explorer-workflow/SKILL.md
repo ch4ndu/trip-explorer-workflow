@@ -40,9 +40,16 @@ CLI versions are tested snapshots, not an allowlist or range; apply [capability-
 Use the existing configuration process for a qualified native-agent/custom adapter if the built-in interface is incompatible. Never silently drop authority flags or substitute profiles. Follow the recovery rules before replacing a failed call.
 
 When cmux is active and the selected profile uses a CLI adapter, run roles through the provider-aware
-`.agents/trip-explorer/bin/cmux_observer.py launch`; do not also spawn hidden
-duplicates. Invoke native-agent profiles through the host's configured native
+`.agents/trip-explorer/bin/cmux_observer.py launch`. Keep the manager on the
+left and all role terminals in separate tabs of one shared right split in
+the same workspace. Never create a split per role or spawn hidden duplicates.
+Invoke native-agent profiles through the host's configured native
 agent mechanism. Without cmux, invoke CLI profiles through the installed runner.
+**Approval reuse is required for every CLI launch**, including repairs and
+retained resumes. Follow the [direct launch contract](references/cmux-recovery.md#direct-launch-and-approval-reuse).
+Submit one installed launcher command in the prescribed order. Keep expectation
+preparation, digest checks, waits and logging in separate unprivileged calls.
+Preserve native trust prompts and all consent, authority and review gates.
 Never launch a workflow role through `TRIP-*`, `codex-*`, or another orchestration
 skill/script: that hides its console and can recursively create another worker.
 Every role prompt must say it is already the assigned role and must work directly

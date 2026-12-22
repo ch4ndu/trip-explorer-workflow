@@ -65,7 +65,8 @@ Never inherit permission, counters or approval from another project.
   never imposes a phase time budget.
 - Keep cmux optional and observational. Missing or failed cmux must never block
   the workflow, and cmux must never hold authoritative state. When active, use
-  one unfocused plain terminal pane per CLI-backed workflow role to show
+  one manager pane on the left and one shared split on the right. Open
+  each CLI-backed role in its own unfocused terminal tab on the right to show
   Codex console output, Claude public activity or the validated AGY response. Never replace these
   with generated summaries, inject Git status/diff
   commands or add pane-locking machinery. Report presentation follows the report
@@ -73,7 +74,7 @@ Never inherit permission, counters or approval from another project.
 - Launch each role directly through the installed cmux role runner. Never route
   it through another `TRIP-*` or `codex-*` orchestration wrapper, and require
   every role prompt to prohibit nested delegation or agent launches.
-- Reuse an idle role pane only through the observer's launch action. Never send
+- Reuse an idle role tab only through the observer's launch action. Never send
   prompt or control prose directly to a pane because its shell will execute the
   text after the prior agent process exits.
 - Report meaningful state changes. Keep the manager turn active and use
@@ -118,13 +119,19 @@ The active host agent remains manager. Never substitute another adapter,
 provider, model, effort, authority, or session mode.
 
 `auto` uses cmux when its CLI and socket are reachable. `on` requests the same
-best-effort integration explicitly. Both fall back to direct collaboration on
-any cmux failure; `off` skips probing. The installed `cmux_observer.py` attaches
+best-effort integration explicitly. Fall back to direct collaboration only
+when no delivery is unresolved. `off` skips probing. The installed `cmux_observer.py` attaches
 to hook-disabled current workspaces and opens passive role terminals backed by
 `cmux_role_runner.py`. The provider-aware runner invokes the selected CLI
 adapter, writes the clean final response, atomic status metadata and completion
 receipt for manager orchestration, and does not auto-approve commands. Native-agent profiles remain
 owned by the active host manager rather than the CLI runner.
+
+Preserve the workflow's direct launch and approval reuse contract when adapting
+the skill. Keep the absolute installed launcher, action, project, global state
+when selected, workspace when applicable and role ahead of all attempt-specific
+arguments. Keep preparation, verification and logs outside the host execution
+request. Preserve native trust decisions and independent review gates.
 
 CLI compatibility is capability-based. The package release notes record dated
 qualification results with the CLI versions and profiles that were exercised.

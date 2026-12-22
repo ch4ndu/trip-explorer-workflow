@@ -19,9 +19,10 @@ MAX_MESSAGE = 900
 MAX_SOURCE = 80
 CMUX_LEVEL = {"debug": "info", "info": "info", "warn": "warning", "error": "error"}
 CONTEXT_PATTERN = re.compile(r"^[a-z0-9_]+$")
-WORKSPACE_ID_PATTERN = re.compile(r"workspace:[0-9]+|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+UUID_PATTERN = r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+WORKSPACE_ID_PATTERN = re.compile(r"workspace:[0-9]+|" + UUID_PATTERN)
 WORKSPACE_PATTERN = re.compile(r"(?<![A-Za-z0-9_:-])(" + WORKSPACE_ID_PATTERN.pattern + r")(?![A-Za-z0-9_:-])")
-SURFACE_PATTERN = re.compile(r"\b(surface:[0-9]+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,36})\b")
+SURFACE_PATTERN = re.compile(r"surface:[0-9]+|" + UUID_PATTERN)
 
 
 def compact(value: str, limit: int) -> str:
@@ -108,28 +109,59 @@ def parse_workspace(output: str) -> str | None:
     return match.group(1) if match else None
 
 
-def open_role_pane(binary: str, workspace: str) -> tuple[str | None, str | None]:
-    try:
-        created = cmux_command(
-            binary,
-            "new-pane",
-            "--type",
-            "terminal",
-            "--direction",
-            "right",
-            "--workspace",
-            workspace,
-            "--focus",
-            "false",
-            workspace=workspace,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None, "role-pane-create-failed"
-    match = SURFACE_PATTERN.search(created.stdout)
-    if created.returncode != 0 or match is None:
-        return None, "role-pane-create-failed"
-    surface = match.group(1)
-    return surface, None
+def cmux_json(binary: str, workspace: str, *command: str) -> dict:
+    response = cmux_command(binary, "--json", "--id-format", "both", *command,
+                            "--workspace", workspace, workspace=workspace)
+    if response.returncode:
+        raise ValueError("cmux command failed")
+    return json.loads(response.stdout)
+
+
+def right_pane(binary: str, workspace: str) -> tuple[str, dict | None]:
+    """Resolve layout order from the exact workspace, independent of focus and pane list order."""
+    tree = cmux_json(binary, workspace, "tree")
+    target, = (item for window in tree["windows"] for item in window["workspaces"]
+               if workspace.lower() in (item["id"].lower(), item["ref"]))
+    layout = target["layout"]
+    panes = {pane["id"]: pane for pane in target["panes"]}
+    if "pane" in layout:
+        left = layout["pane"]["id"]
+        if set(panes) == {left}:
+            return left, None
+    elif layout["direction"] == "horizontal":
+        first, second = layout["children"]
+        left, right = first["pane"]["id"], second["pane"]["id"]
+        if left != right and set(panes) == {left, right}:
+            return left, panes[right]
+    raise ValueError("expected the manager alone or a single right split")
+
+
+def role_surface(binary: str, workspace: str, requested: str | None) -> tuple[str, str]:
+    # Serialize only layout discovery and creation across launches from this installation.
+    # Two concurrent first roles must not both decide to split the manager.
+    import fcntl
+
+    with open(__file__, "rb") as observer:
+        fcntl.flock(observer, fcntl.LOCK_EX)
+        left, right = right_pane(binary, workspace)
+        if requested is not None:
+            if right and SURFACE_PATTERN.fullmatch(requested):
+                for tab in right["surfaces"]:
+                    if tab["type"] == "terminal" and requested.lower() in (tab["id"].lower(), tab["ref"]):
+                        return right["id"], requested
+            raise ValueError("role tab is not in the right pane")
+
+        if right is None:
+            command = ("new-pane", "--direction", "right")
+        else:
+            command = ("new-surface", "--pane", right["id"])
+        created = cmux_json(binary, workspace, *command, "--type", "terminal", "--focus", "false")
+        pane, surface = created["pane_id"], created["surface_ref"]
+        if (workspace.lower() not in (created["workspace_id"].lower(), created["workspace_ref"])
+                or created["type"] != "terminal" or not SURFACE_PATTERN.fullmatch(surface)
+                or not re.fullmatch(UUID_PATTERN, pane) or pane == left or (right and pane != right["id"])):
+            raise ValueError("unexpected terminal destination")
+        return pane, surface
 
 
 def invocation_uuid(value: str) -> str:
@@ -145,6 +177,15 @@ def absolute_state_root(value: str) -> Path:
     return root
 
 
+class LaunchScope(argparse.Action):
+    """Prevent a later argument from overriding an approved leading option."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            raise argparse.ArgumentError(self, "launch scope cannot be specified twice")
+        setattr(namespace, self.dest, values)
+
+
 def launch(args: argparse.Namespace, binary: str) -> int:
     if not WORKSPACE_ID_PATTERN.fullmatch(args.workspace):
         return result(False, reason="invalid-workspace")
@@ -152,19 +193,19 @@ def launch(args: argparse.Namespace, binary: str) -> int:
     if not runner.is_file():
         return result(False, reason="role-runner-missing", workspace=args.workspace)
     invocation_id = getattr(args, "invocation_id", None)
-    options = {}
+    required_flags = set()
     if invocation_id is not None:
         try:
             invocation_uuid(invocation_id)
         except ValueError:
             return result(False, reason="invalid-invocation-id", workspace=args.workspace)
-        options["--invocation-id"] = invocation_id
+        required_flags.add("--invocation-id")
     global_state = getattr(args, "global_state", None)
     if global_state is not None:
         if not Path(global_state).is_absolute():
             return result(False, reason="invalid-global-state", workspace=args.workspace)
-        options["--global-state"] = str(global_state)
-    if options:
+        required_flags.add("--global-state")
+    if required_flags:
         try:
             help_text = subprocess.run(
                 [os.environ.get("PYTHON", "python3"), str(runner), "--help"],
@@ -172,30 +213,26 @@ def launch(args: argparse.Namespace, binary: str) -> int:
             ).stdout
         except (OSError, ValueError, subprocess.SubprocessError):
             return result(False, reason="role-runner-incompatible", workspace=args.workspace)
-        if not set(options).issubset(help_text.split()):
+        if not required_flags.issubset(help_text.split()):
             return result(False, reason="role-runner-incompatible", workspace=args.workspace)
-    surface = args.surface
-    if surface is None:
-        surface, reason = open_role_pane(binary, args.workspace)
-        if surface is None:
-            return result(False, reason=reason, workspace=args.workspace)
-    command_line = shlex.join(
-        [
-            os.environ.get("PYTHON", "python3"),
-            str(runner),
-            "--role",
-            args.role,
-            "--project",
-            str(args.project.resolve()),
-            "--prompt-file",
-            str(args.prompt_file.absolute()),
-            "--result-file",
-            str(args.result_file.absolute()),
-            "--completion-file",
-            str(args.completion_file.absolute()),
-        ] + [part for pair in options.items() for part in pair]
-        + (["--resume-session", args.resume_session] if args.resume_session else [])
-    )
+    try:
+        pane, surface = role_surface(binary, args.workspace, args.surface)
+    except (ImportError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
+        return result(False, reason="role-tab-unavailable", workspace=args.workspace,
+                      surface=args.surface, delivery="not-started")
+    # Match the manager's direct runner order. Quote only for the pane transport.
+    command_args = [os.environ.get("PYTHON", "python3"), str(runner), "--project", str(args.project.resolve())]
+    if global_state is not None:
+        command_args.extend(("--global-state", str(global_state)))
+    command_args.extend(("--role", args.role))
+    if invocation_id is not None:
+        command_args.extend(("--invocation-id", invocation_id))
+    command_args.extend(("--prompt-file", str(args.prompt_file.absolute()),
+                         "--result-file", str(args.result_file.absolute()),
+                         "--completion-file", str(args.completion_file.absolute())))
+    if args.resume_session:
+        command_args.extend(("--resume-session", args.resume_session))
+    command_line = shlex.join(command_args)
     for command in (
         ("rename-tab", "--workspace", args.workspace, "--surface", surface, f"TRIP {args.role.replace('_', ' ').title()}"),
         ("send", "--workspace", args.workspace, "--surface", surface, command_line),
@@ -207,7 +244,8 @@ def launch(args: argparse.Namespace, binary: str) -> int:
             return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
         if completed.returncode != 0:
             return result(False, reason="role-pane-launch-failed", workspace=args.workspace, surface=surface)
-    return result(True, projection="ordinary-role-console", invocation_id=invocation_id, workspace=args.workspace, surface=surface)
+    return result(True, projection="ordinary-role-console", invocation_id=invocation_id,
+                  workspace=args.workspace, pane=pane, surface=surface)
 
 
 def notify_completion(completion_file: Path, workspace: str, *, mode: str = "auto") -> dict:
@@ -370,11 +408,12 @@ def main() -> int:
     finish_parser.add_argument("--outcome", choices=("complete", "incomplete", "failed"), required=True)
 
     launch_parser = subparsers.add_parser("launch")
-    launch_parser.add_argument("--workspace", required=True)
+    launch_parser.add_argument("--workspace", action=LaunchScope, required=True)
     launch_parser.add_argument("--surface")
-    launch_parser.add_argument("--role", choices=("explorer", "plan_reviewer", "implementer", "code_reviewer", "final_verifier"), required=True)
-    launch_parser.add_argument("--project", required=True, type=Path)
-    launch_parser.add_argument("--global-state", type=absolute_state_root)
+    launch_parser.add_argument("--role", action=LaunchScope, required=True,
+                               choices=("explorer", "plan_reviewer", "implementer", "code_reviewer", "final_verifier"))
+    launch_parser.add_argument("--project", action=LaunchScope, required=True, type=Path)
+    launch_parser.add_argument("--global-state", action=LaunchScope, type=absolute_state_root)
     launch_parser.add_argument("--prompt-file", required=True, type=Path)
     launch_parser.add_argument("--result-file", required=True, type=Path)
     launch_parser.add_argument("--completion-file", required=True, type=Path)
