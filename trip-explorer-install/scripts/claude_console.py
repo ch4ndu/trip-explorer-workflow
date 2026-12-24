@@ -8,10 +8,13 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
-from run_report import claude_usage, unknown_usage
+from run_report import claude_usage, unique_object, unknown_usage
 
 
 MAX_EVENT_BYTES = 8 * 1024 * 1024
+MODEL_FIELDS = {"model", "modelid", "modelname", "sessionmodel", "effectivemodel"}
+EFFORT_FIELDS = {"effort", "effortlevel", "reasoningeffort", "modeleffort", "modelreasoningeffort",
+                 "effectiveeffort", "effectivereasoningeffort", "effectiveeffortlevel"}
 
 
 def terminal_text(value: str, limit: int | None = None) -> str:
@@ -24,6 +27,9 @@ class ClaudeConsole:
     def __init__(self, session_id: str, activity: Callable[[str, str | None], None] | None = None):
         self.expected_session_id = session_id
         self.session_id: str | None = None
+        self.init_seen = False
+        self.model: str | None = None
+        self.effort: str | None = None
         self.result: str | None = None
         self.error: str | None = None
         self.tools: dict[str, str] = {}
@@ -41,7 +47,7 @@ class ClaudeConsole:
 
     def accept(self, line: bytes) -> None:
         try:
-            event = json.loads(line)
+            event = json.loads(line, object_pairs_hook=unique_object)
             if not isinstance(event, dict):
                 raise ValueError("event is not an object")
             self.event(event)
@@ -49,14 +55,37 @@ class ClaudeConsole:
             # Never echo malformed raw events: they may contain private reasoning.
             self.fail("Malformed Claude event; final result cannot be trusted.")
 
+    def check_metadata(self, metadata: dict) -> None:
+        # Only top-level event and message fields describe this invocation.
+        # modelUsage can include earlier turns and other models.
+        if "provider" in metadata and metadata["provider"] not in ("anthropic", "claude"):
+            self.fail("Unexpected Claude provider.")
+        for key, value in metadata.items():
+            field = key.replace("_", "").lower()
+            if field in MODEL_FIELDS and value != self.model:
+                self.fail("Claude reported inconsistent models.")
+            elif field in EFFORT_FIELDS and value is not None:
+                if self.effort is not None and value != self.effort:
+                    self.fail("Claude reported inconsistent effort.")
+                self.effort = value
+
     def event(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "system" and event.get("subtype") == "init":
+            if self.init_seen or self.result_seen:
+                self.fail("Unexpected Claude init event.")
+            self.init_seen = True
+            self.model = event.get("model", event.get("effective_model", event.get("effectiveModel")))
+            self.check_metadata(event)
             self.check_session(event)
             self.activity("init", None)
             model = terminal_text(str(event.get("model", "unreported")), 200)
             print(f"[Claude session] {self.session_id} | model: {model}", flush=True)
         elif kind == "assistant":
+            if "session_id" in event:
+                self.check_session(event)
+            self.check_metadata(event)
+            self.check_metadata(event.get("message", {}))
             for block in event.get("message", {}).get("content", []):
                 if block.get("type") == "text":
                     self.last_text = block["text"]
@@ -95,6 +124,7 @@ class ClaudeConsole:
                 self.fail("Duplicate Claude result event.")
                 return
             self.result_seen = True
+            self.check_metadata(event)
             self.check_session(event)
             self.activity("result", None)
             if self.error is None and event.get("subtype") != "error_during_execution":

@@ -1,6 +1,6 @@
 # TRIP Explorer Workflow
 
-![Version](https://img.shields.io/badge/version-0.17.0-blue)
+![Version](https://img.shields.io/badge/version-0.19.0-blue)
 
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-6f42c1)
 ![Python required](https://img.shields.io/badge/Python_required-no-success)
@@ -370,7 +370,7 @@ Useful terms you will see during setup:
 | Adapter | The safe invocation method for a provider or installed agent, such as the Codex CLI, Claude CLI, AGY, a native agent mechanism, or a structured custom CLI. |
 | Profile | One exact adapter, provider, model, effort, authority, and session combination selected for a role. |
 | Preflight | A real but minimal invocation proving that the selected profile works before installation. |
-| Receipt | The normalized record of a successful preflight, stored in `preflight.json`; it contains evidence, not credentials or raw logs. |
+| Receipt | A normalized evidence record. `preflight.json` carries installation evidence. New machine qualification results live outside the package and checkout. |
 | Retained session | The role keeps or can be rehydrated with its prior role context for follow-up work. |
 | Fresh session | A new role invocation with no inherited reviewer thread; required for final verification. |
 | Read-only / workspace-write | Whether the role may only inspect the repository or may modify its assigned files. |
@@ -638,6 +638,27 @@ reply holds edits until the user authorizes implementation.
 
 ## Provider and model selection
 
+### Change roles for one conversation
+
+Tell the manager which role and model to use. For example, “For this
+conversation, use Astra High for plan review and final verification. Leave
+everything else as configured.” To undo one choice, say “Restore the default
+plan reviewer.” To undo all of them, say “Clear my session role overrides.”
+
+The manager applies each choice across tasks in this conversation. New
+conversations start with the saved assignments. Project and global defaults
+stay unchanged. A change starts a new provider session for the affected role
+and preserves findings and review counts.
+
+The chosen profile must be qualified for the role's permissions and session
+mode. A final verifier always starts fresh. The launcher's session selector
+supports built-in CLIs. Native agents use the host and custom adapters need a
+manual procedure. A missing or stale profile prompts a specific qualification
+decision. See [session role overrides](trip-explorer-install/assets/templates/trip-explorer-workflow/SKILL.md#session-role-overrides)
+for how the manager checks and launches the selected profile.
+
+### Configure default profiles
+
 TRIP includes CLI adapters for Codex, Claude and Google Antigravity (AGY).
 Other installed agents and models can be configured through either:
 
@@ -753,6 +774,21 @@ rather than trusting totals inferred from the current collector.
 
 #### Latest tested snapshot
 
+On 2026-12-23, five profiles passed live macOS checks. Both readers recalled
+a hidden value on an exact retained resume and returned `ABSENT` in a distinct
+fresh session. The Codex writer also copied the value and resumed by UUID.
+
+| CLI | Model reported by CLI | Read-only effort (retained and fresh) | Writer effort (retained) |
+| --- | --- | --- | --- |
+| Codex 0.180.0 | `gpt-6.3-astra` | High | Medium |
+| Claude Code 2.1.357 | `claude-opus-5-6` | High | Untested |
+
+Codex reported the selected sandbox and effort. Claude advertised only Read,
+Grep and Glob. Two initial Claude probes stopped on tool errors. Supplying the
+exact file path to Read resolved the issue with the same restrictions.
+
+#### Earlier tested snapshots
+
 On 2026-12-12, the Codex and Claude launchers passed all ten argument checks and
 ten live macOS calls across six profiles.
 
@@ -796,6 +832,11 @@ completion receipt. On the next invocation, pass that same role's
 completion paths for each invocation. The manager must match the receipt's
 project context, role, profile, and lane before resuming, and wait until the
 previous process has exited. The runner never selects the latest session.
+For a session override, include the selected `--session-profile <profile>`,
+`--session-effort <level>` or both on every affected launch.
+After a role has used an override, pass `--resume-from <prior-completion.json>`
+with the UUID for every retained resume of that role in the same task. Start
+a new provider session after changing or clearing a role.
 
 - **Codex:** first calls use `exec`; follow-ups use `exec resume` with the exact
   UUID. Both preserve model, effort, service tier, sandbox authority, and
@@ -886,6 +927,7 @@ no dollar amount. Only you can change it. Replans and resumes preserve spend.
 1. The manager completes a bounded scope census. Explorer is launched only for
    a qualifying multi-module/platform/contract/repository-wide/large-structural
    scope, an unresolved census, or a later deterministic rescue condition.
+   For size alone, a documented list of affected consumers and checks suffices.
 2. The manager drafts a concrete plan and the configured Plan reviewer
    checks the acceptance path through the real consumer and identifies any
    evidence that requires a later artifact, device or operator. The manager
@@ -931,16 +973,16 @@ From the target project root, copy that newer package into a new version-specifi
 directory under the already ignored `.local/trip-explorer/` area. For example:
 
 ```bash
-mkdir -p .local/trip-explorer/upgrade-source/0.17.0
+mkdir -p .local/trip-explorer/upgrade-source/0.19.0
 cp -R /path/to/new-trip-explorer-workflow/trip-explorer-install \
-      .local/trip-explorer/upgrade-source/0.17.0/
+      .local/trip-explorer/upgrade-source/0.19.0/
 ```
 
-Replace `0.17.0` with the version you actually downloaded. Then invoke the
+Replace `0.19.0` with the version you actually downloaded. Then invoke the
 installed upgrade skill from your host-agent chat:
 
 ```text
-$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install
+$trip-explorer-upgrade .local/trip-explorer/upgrade-source/0.19.0/trip-explorer-install
 ```
 
 Slash-command and plain-language invocation fallbacks work the same way as they
@@ -966,10 +1008,10 @@ The newer package can generate a saved preview even when the installed older
 version has no preview helper. Run it from the target repository:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install/scripts/upgrade_preview.py \
+python3 .local/trip-explorer/upgrade-source/0.19.0/trip-explorer-install/scripts/upgrade_preview.py \
   --project . \
-  --candidate .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install \
-  --output .local/trip-explorer/upgrade-preview/0.17.0
+  --candidate .local/trip-explorer/upgrade-source/0.19.0/trip-explorer-install \
+  --output .local/trip-explorer/upgrade-preview/0.19.0
 ```
 
 The preview uses installed `reports.format`. Supply `--report-format md` or
@@ -987,8 +1029,8 @@ files need manager reconciliation. Before activating an unchanged,
 conflict-free proposal after approval, run:
 
 ```sh
-python3 .local/trip-explorer/upgrade-source/0.17.0/trip-explorer-install/scripts/upgrade_preview.py \
-  --check .local/trip-explorer/upgrade-preview/0.17.0/proposal.json
+python3 .local/trip-explorer/upgrade-source/0.19.0/trip-explorer-install/scripts/upgrade_preview.py \
+  --check .local/trip-explorer/upgrade-preview/0.19.0/proposal.json
 ```
 
 Source, configuration, candidate, or preview edits invalidate the saved
@@ -1007,9 +1049,9 @@ Maintainers can create one complete portable ZIP from this repository:
 
 ```sh
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --output .local/dist/trip-explorer-workflow-0.17.0.zip
+  --output .local/dist/trip-explorer-workflow-0.19.0.zip
 python3 trip-explorer-install/scripts/export_bundle.py \
-  --verify .local/dist/trip-explorer-workflow-0.17.0.zip
+  --verify .local/dist/trip-explorer-workflow-0.19.0.zip
 ```
 
 The output path must be unused. The bundle includes the installer, all runtime
@@ -1021,8 +1063,8 @@ is explicitly marked dirty and is a candidate snapshot, not a published release.
 Checksums establish integrity, not publisher authenticity.
 
 Extract into a fresh staging directory. In an existing target project, use
-`.local/trip-explorer/upgrade-source/0.17.0/`, then give the extracted
-`trip-explorer-workflow-0.17.0/trip-explorer-install` directory to the installed
+`.local/trip-explorer/upgrade-source/0.19.0/`, then give the extracted
+`trip-explorer-workflow-0.19.0/trip-explorer-install` directory to the installed
 upgrade skill. A fresh project follows the normal install skill. Preserve the
 entire extracted root when running package validation, since it checks both
 version files. Exporting never downloads, publishes, installs, or upgrades it.
@@ -1076,6 +1118,42 @@ host-managed, and custom CLIs are not executed for an assumed version flag.
 Exit codes are `0` healthy, `1` errors, and `2` unverified evidence. The doctor
 does not repair or rewrite project state.
 
+### Change effort without repeating qualification
+
+Ask “Use Opus 5.6 Medium for plan review this session” or “Use High for
+the implementer until I reset it.” The manager applies the change across
+tasks in this conversation. Clearing it or changing the selection starts
+a new provider session. Saved defaults and review counts stay intact.
+
+Medium and High on the built-in Astra 6.3 and Opus 5.6 profiles can reuse
+a matching capability. TRIP keeps the original tested effort, records the
+request separately and checks provider metadata when available. An absent
+reported effort remains unknown. A successful probe establishes tool access
+and session behavior for that configuration. It cannot predict review quality.
+An unknown effort needs an option check. Never substitute a weaker setting.
+
+For example, run the doctor with `--session-effort plan_reviewer=medium`.
+An explicit profile can be selected alongside it. The corresponding launch
+uses `--role plan_reviewer --session-effort medium`. A role override grants
+no additional permissions or data sharing.
+
+### Budget a qualification refresh
+
+[Preview the required capabilities](trip-explorer-install/assets/templates/trip-explorer-workflow/references/maintenance.md#optional-provider-qualification)
+before approving a live batch. The preview checks the local CLI version.
+Existing records that lack comparable launcher and collector evidence may
+need one refresh. Two synthetic turns test each missing capability. Retained
+readers must recall a value after its file is removed. Fresh readers must
+start a second session without recalling it. A reported sandbox and an
+unchanged directory do not establish that a write was attempted and denied.
+
+With one retained Astra reader shared across roles, one Astra writer and
+retained and fresh Opus readers, a full refresh costs up to eight turns.
+An optional fresh Astra fallback costs two more only when needed. Matching
+evidence costs zero turns. A failure does not authorize a retry. Reuse
+matching evidence across projects only with separate sharing permission
+for each project.
+
 ### Reuse host approval for CLI roles
 
 Every managed launch and retained resume must follow the installed
@@ -1092,7 +1170,8 @@ python3 {bin}/cmux_role_runner.py --project {project} --global-state {state} --r
 ```
 
 Resolve placeholders before submission. Project installations omit the state
-pair. Keep the invocation UUID, file arguments, resume ID and optional surface
+pair. Immediately after the role include any `--session-profile <profile>`
+then `--session-effort <level>` in the approved prefix. Keep the invocation UUID, file arguments, resume ID and optional surface
 after the prefix. Only offer the prefix for the active route and role.
 Host permission never replaces native trust, role restrictions, plan consent
 or review gates. Verify reuse against host approval evidence and account for

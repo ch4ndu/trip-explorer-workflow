@@ -19,6 +19,7 @@ REQUIRED = (
     "assets/templates/trip-explorer-workflow/references/review-budgets.md",
     "SKILL.md", "VERSION", "agents/openai.yaml", "references/adaptation-contract.md", "tests/test_package.py",
     "scripts/cmux_observer.py", "scripts/cmux_role_runner.py", "scripts/runtime_storage.py", "scripts/install.py", "scripts/role_config.py", "scripts/validate_installed.py",
+    "scripts/capability_store.py", "scripts/prepare_launch.py",
     "scripts/agy_cli.py", "scripts/claude_console.py", "runtime-files.json", "scripts/export_bundle.py",
     "scripts/workflow_doctor.py", "scripts/upgrade_preview.py", "scripts/run_report.py", "scripts/check_evidence.py",
     "assets/templates/trip-explorer-init/SKILL.md", "assets/templates/trip-explorer-init/agents/openai.yaml",
@@ -37,7 +38,8 @@ REQUIRED = (
 )
 REQUIRED_RUNTIME = {"cmux_observer.py", "cmux_role_runner.py", "runtime_storage.py", "agy_cli.py", "claude_console.py", "role_config.py",
                     "validate_installed.py", "workflow_doctor.py", "upgrade_preview.py", "run_report.py", "check_evidence.py",
-                    "candidate.py", "global_state.py", "project_context.py", "qualify.py"}
+                    "candidate.py", "global_state.py", "project_context.py", "qualify.py",
+                    "capability_store.py", "prepare_launch.py"}
 
 
 def frontmatter(path: Path) -> tuple[str, str]:

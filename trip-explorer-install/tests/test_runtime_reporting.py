@@ -39,25 +39,34 @@ class RuntimeReportingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             project = root / "project"
-            args, env, result, receipt = fixtures.PackageTest().runner_fixture(root, "claude", "final('FINAL')\n")
-            subprocess.run([sys.executable, *args, "--invocation-id", SESSION], env=env,
-                           capture_output=True, check=True, timeout=10)
-            record = json.loads(receipt.read_text())
-            self.assertEqual(record["invocation_id"], SESSION)
-            expected = {key: record[key] for key in run_report.PROFILE_FIELDS + run_report.ATTEMPT_FIELDS}
-            source = receipt.with_name("expected.json")
-            source.write_text(json.dumps([expected]))
+            args, env, _, _ = fixtures.PackageTest().runner_fixture(root, "claude", "final('FINAL')\n")
+            helper = Path(run_report.__file__).with_name("prepare_launch.py")
+            prepared = subprocess.run([sys.executable, str(helper), "--project", str(project),
+                                       "--role", "code_reviewer", "--prompt-file", args[args.index("--prompt-file") + 1]],
+                                      env=env, capture_output=True, check=True, timeout=10)
+            launch = json.loads(prepared.stdout)
+            source, digest = Path(launch["expect"]), launch["expect_sha256"]
+            attempts = run_report.load_expectations(project, source, digest)
+            expected, = attempts
+            result, receipt = Path(expected["result_file"]), Path(expected["completion_file"])
+            self.assertFalse(receipt.exists())
+            subprocess.run(launch["argv"], env=env, capture_output=True, check=True, timeout=10)
+            self.assertEqual(json.loads(receipt.read_text())["invocation_id"], expected["invocation_id"])
             with patch.object(run_report, "runtime_records", side_effect=AssertionError):
-                attempts = run_report.load_expectations(project, source)
                 # Hold back publication while the foreground manager wait is interrupted.
                 pending = receipt.rename(receipt.with_name("pending.json"))
-                argv = ["run_report.py", "--project", str(project), "--expect", str(source), "--wait-seconds", "30"]
+                argv = ["run_report.py", "--project", str(project), "--expect", str(source),
+                        "--expect-sha256", digest, "--wait-seconds", "30"]
                 with patch.object(sys, "argv", argv), patch.object(run_report.time, "sleep", side_effect=KeyboardInterrupt):
                     with self.assertRaises(KeyboardInterrupt):
                         run_report.main()
                 self.assertFalse(receipt.exists())
                 pending.rename(receipt)
                 self.assertEqual(run_report.wait_for_attempts(attempts, 0)[0]["exit_code"], 0)
+                source.write_bytes(source.read_bytes() + b" ")
+                self.assertEqual(run_report.load_expectations(project, source), attempts)
+                with patch.object(sys, "argv", argv), patch.object(run_report, "wait_for_attempts", side_effect=AssertionError):
+                    self.assertEqual(run_report.main(), 2)
                 status_path(receipt).unlink()
                 self.assertEqual(run_report.inspect_attempt(expected)["exit_code"], 0)
                 stale = dict(expected, invocation_id="22222222-2222-4222-8222-222222222222")

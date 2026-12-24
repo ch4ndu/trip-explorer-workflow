@@ -7,6 +7,7 @@ import argparse
 import codecs
 import datetime as dt
 import hashlib
+import html
 import json
 import math
 import os
@@ -18,7 +19,7 @@ import time
 import unicodedata
 import uuid
 from collections import defaultdict
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -218,12 +219,16 @@ def clean_usage(value: object) -> dict:
     return result
 
 
-def read_runs(project: Path) -> list[dict]:
+def read_runs(project: Path, task: str | None = None) -> list[dict]:
     project = project.resolve(strict=True)
     root = project / ".local" / "trip-explorer"
     runs = []
     if any(path.is_symlink() for path in (project / ".local", root)) or not root.exists():
         return runs
+    if task:
+        root = root / task
+        if root.is_symlink():
+            raise ValueError("invalid task directory")
     statuses, receipts = {}, {}
     # Only bounded JSON objects carrying this runtime's markers become report rows.
     for path in sorted(runtime_records(root)):
@@ -402,14 +407,22 @@ def unique_object(pairs: list[tuple]) -> dict:
     return value
 
 
-def read_evidence(path: Path, *, artifact: bool = False):
+@contextmanager
+def open_directory(path: Path):
     """Open each component without following links, including during a rename."""
     descriptor = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for part in path.parts[1:-1]:
+        for part in path.parts[1:]:
             child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
             os.close(descriptor)
             descriptor = child
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def read_evidence(path: Path, *, artifact: bool = False, expected_sha256: str | None = None):
+    with open_directory(path.parent) as descriptor:
         before = os.stat(path.name, dir_fd=descriptor, follow_symlinks=False)
         if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
             raise ValueError("expected an unshared regular file")
@@ -430,6 +443,8 @@ def read_evidence(path: Path, *, artifact: bool = False):
                 data = stream.read(1024 * 1024 + 1)
                 if len(data) > 1024 * 1024:
                     raise ValueError("oversized evidence")
+                if expected_sha256 is not None and hashlib.sha256(data).hexdigest() != expected_sha256:
+                    raise ValueError("expectation SHA-256 mismatch")
                 try:
                     value = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object,
                                        parse_constant=int)
@@ -439,8 +454,6 @@ def read_evidence(path: Path, *, artifact: bool = False):
             if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
                 raise ValueError("file changed while reading")
             return value
-    finally:
-        os.close(descriptor)
 
 
 def staged_result(item: dict) -> Path:
@@ -448,7 +461,17 @@ def staged_result(item: dict) -> Path:
     return root / RUNNER_STAGING / item["invocation_id"] / Path(item["result_file"]).relative_to(root)
 
 
-def load_expectations(project: Path, source: Path) -> list[dict]:
+def validate_attempt_fields(project: Path, item: dict) -> None:
+    if set(item) != set(ATTEMPT_FIELDS + PROFILE_FIELDS) or item["project"] != str(project):
+        raise ValueError("invalid attempt fields or project")
+    for field, value in item.items():
+        if value is None and field in ("resume_session", "reasoning_effort", "service_tier"):
+            continue
+        if not isinstance(value, str) or not value.strip() or value != value.strip() or "\0" in value:
+            raise ValueError("invalid attempt field")
+
+
+def load_expectations(project: Path, source: Path, expected_sha256: str | None = None) -> list[dict]:
     """Read a nonempty JSON array of runner facts, with optional resume_session."""
     from runtime_storage import reject_tracked, unignored
 
@@ -470,7 +493,7 @@ def load_expectations(project: Path, source: Path) -> list[dict]:
     reject_tracked(project)
     if unignored(project, [source.relative_to(project).as_posix()]):
         raise ValueError("expectations must be ignored by Git")
-    attempts = read_evidence(source)
+    attempts = read_evidence(source, expected_sha256=expected_sha256)
     if not isinstance(attempts, list) or not attempts:
         raise ValueError("expected a nonempty array")
     seen = set()
@@ -478,13 +501,7 @@ def load_expectations(project: Path, source: Path) -> list[dict]:
         if not isinstance(item, dict):
             raise ValueError("expected an attempt object")
         item.setdefault("resume_session", None)
-        if set(item) != set(ATTEMPT_FIELDS + PROFILE_FIELDS) or item["project"] != str(project):
-            raise ValueError("invalid attempt fields or project")
-        for field, value in item.items():
-            if value is None and field in ("resume_session", "reasoning_effort", "service_tier"):
-                continue
-            if not isinstance(value, str) or not value.strip() or value != value.strip() or "\0" in value:
-                raise ValueError("invalid attempt field")
+        validate_attempt_fields(project, item)
         invocation = canonical_uuid(item["invocation_id"])
         if invocation in seen:
             raise ValueError("duplicate invocation")
@@ -665,13 +682,48 @@ def wait_for_attempts(attempts: list[dict], seconds: float) -> list[dict]:
     return [inspect_attempt(item) for item in attempts]
 
 
+def compact_report(summary: dict, output: str) -> str:
+    rows = [("Role", "Profile", "Provider", "Runs", "Failed", "Unknown", "Duration (known runs)", "Estimated USD (known sessions)")]
+    for group in summary["groups"]:
+        duration = f"{group['duration_seconds']:.2f}s ({group['duration_known']})" if group["duration_known"] else "unknown"
+        cost = f"{group['estimated_cost_usd']:.6f} ({group['cost_sessions_known']})" if group["cost_sessions_known"] else "unknown"
+        rows.append((group["role"], group["profile"], group["provider"], group["invocations"],
+                     group["failed"], group["unknown"], duration, cost))
+    note = (f"Unavailable usage sessions {summary['unavailable_usage_sessions']}, "
+            f"ambiguous sessions {summary['ambiguous_usage_sessions']}. "
+            f"{summary['duration_basis']} {summary['usage_basis']}")
+    if output == "html":
+        lines = ["<table><caption>TRIP run summary</caption>"]
+        for i, row in enumerate(rows):
+            tag = "th" if i == 0 else "td"
+            lines.append("<tr>" + "".join(f"<{tag}>{html.escape(str(v))}</{tag}>" for v in row) + "</tr>")
+        return "\n".join([*lines, "</table>", f"<p>{html.escape(note)}</p>"])
+
+    def cell(value: object) -> str:
+        text = " ".join(str(value).splitlines())
+        return re.sub(r"([\\|`*_\[\]~$])", r"\\\1", html.escape(text))
+
+    lines = ["| " + " | ".join(map(cell, row)) + " |" for row in rows]
+    lines.insert(1, "|" + " --- |" * len(rows[0]))
+    return "\n".join(["## TRIP run summary", "", *lines, "", note])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
-    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--format", choices=("text", "json", "markdown", "html"), default="text")
+    parser.add_argument("--task", help="summarize only this top-level task directory")
     parser.add_argument("--expect", type=Path, help="ignored JSON array of exact attempt facts")
+    parser.add_argument("--expect-sha256", help="exact lowercase SHA-256 of --expect bytes recorded before launch")
     parser.add_argument("--wait-seconds", type=float, help="one foreground deadline for --expect (default 0)")
     args = parser.parse_args()
+    if args.task is not None and (args.expect or not re.fullmatch(r"[a-zA-Z0-9_-]+", args.task)
+                                  or args.task.casefold() in RESERVED_ROOT_NAMES):
+        parser.error("--task requires an ordinary task name without --expect")
+    if args.expect_sha256 is not None and (not args.expect or not re.fullmatch("[0-9a-f]{64}", args.expect_sha256)):
+        parser.error("--expect-sha256 requires --expect and a lowercase SHA-256 digest")
+    if args.expect and args.format in ("markdown", "html"):
+        parser.error("compact summaries require project history, omit --expect")
     if args.wait_seconds is not None and (not args.expect or not nonnegative(args.wait_seconds)):
         parser.error("--wait-seconds requires --expect and a finite nonnegative duration")
     try:
@@ -683,7 +735,7 @@ def main() -> int:
         return 2 if args.expect else 1
     if args.expect:
         try:
-            attempts = load_expectations(project, args.expect)
+            attempts = load_expectations(project, args.expect, args.expect_sha256)
             runs = wait_for_attempts(attempts, args.wait_seconds or 0)
             if args.format == "json":
                 print(json.dumps({"project": str(project), "runs": runs}, indent=2, sort_keys=True))
@@ -695,10 +747,15 @@ def main() -> int:
         except (OSError, ValueError, RuntimeError, OverflowError) as error:
             print(f"error: {error}", file=sys.stderr)
             return 2
-    runs = read_runs(project)
+    try:
+        runs = read_runs(project, args.task)
+    except ValueError as error:
+        parser.error(str(error))
     report = {"project": str(project), "runs": runs, "summary": aggregate(runs)}
     if args.format == "json":
         print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
+    elif args.format in ("markdown", "html"):
+        print(compact_report(report["summary"], args.format))
     else:
         print(f"TRIP run report: {len(runs)} invocation(s)")
         for run in runs:

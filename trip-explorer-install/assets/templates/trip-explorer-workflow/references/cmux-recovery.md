@@ -55,6 +55,20 @@ value before submission. Keep each path one argument even with spaces.
 `{bin}` is the trusted absolute installed helper directory. Use the observer
 when cmux is active and the runner only on the established direct route.
 
+For a [session role override](../SKILL.md#session-role-overrides), insert
+the selected `--session-profile {profile}` and/or `--session-effort {level}`
+in that order immediately after `--role {role}` on each affected launch.
+Include only explicit selections. Use the exact selected profile ID. Keep prompt, result and
+completion paths under one top-level task directory. Once a role has used
+an override, every retained resume of that role in that task requires
+`--resume-from {prior-completion}` after `--resume-session {session}`, even
+after clearing the override. Supply the absolute path of the verified
+completion for the current profile, effort and lane. The runner records
+the current binding generation in the ignored task directory. Parallel
+lanes using the same binding keep distinct provider sessions and receipts.
+A change or reset invalidates earlier generations. Omit both resume
+options on the first launch after a change or reset.
+
 ```text
 python3 {bin}/cmux_observer.py launch --project {project} --global-state {state} --workspace {workspace} --role {role} --invocation-id {uuid} --prompt-file {prompt} --result-file {result} --completion-file {completion} --resume-session {session} --surface {surface}
 python3 {bin}/cmux_role_runner.py --project {project} --global-state {state} --role {role} --invocation-id {uuid} --prompt-file {prompt} --result-file {result} --completion-file {completion} --resume-session {session}
@@ -74,10 +88,11 @@ The observer's internal quoted pane delivery stays inside the observer.
 
 When the host supports prefix approval, offer only the fixed tokens from
 `python3` through **`--role {role}` inclusive** for the selected installation,
-project, state and (for cmux) workspace. Stop before `--invocation-id`.
+project, state and (for cmux) workspace. For an override include the following
+selected profile and effort pairs in the requested prefix. Stop before `--invocation-id`.
 Keep other roles, observer actions and installations separate. Never request
 a blanket interpreter, shell, cmux or provider rule. The launchers reject
-repeated project, state, workspace or role options. A host prefix matches
+repeated project, state, workspace, role, profile or effort options. A host prefix matches
 leading tokens only. It cannot enforce the remaining arguments or make a
 mutable launcher trustworthy. Preserve native prompts for untrusted code or hosts
 without suitable reuse. Never edit policy, weaken isolation or bypass denial.

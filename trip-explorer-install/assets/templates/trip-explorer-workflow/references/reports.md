@@ -208,22 +208,11 @@ counters/verdicts/findings/dispositions, branch/snapshots/ownership,
 verification freshness, conformance, health, docs, risks, and next action.
 Never store secrets, private data, hidden reasoning, or raw logs.
 
-Start one overall monotonic timer when the workflow begins or resumes. Maintain
-exactly one exclusive top-level phase at all times: discovery/planning, approval
-wait, implementation/repair, review, verification, recovery, or release when
-separately authorized. Time nested roles, waves, commands, and checks within
-that phase. Store UTC timestamps only for auditability and prefer the execution
-tool's measured wall time for commands. No phase has a time budget; timing is
-diagnostic evidence, never a deadline or reason to truncate work.
-
-Record each completed or interrupted work unit in the existing ledger with a
-stable label, category, owner/role/generation, round or retry, start, finish,
-elapsed wall time, active work/tool wait/agent wait/user wait classification,
-outcome, blocker, produced evidence, discarded work, and verification
-invalidation. Close a role timer on delivery, failure, ambiguity, or
-interruption; never leave it running across a user wait. Do not create a timer
-daemon, polling loop, timing database, or separate timing artifact. Nested and
-parallel units may overlap and must not be summed as total elapsed time.
+For routine work record overall elapsed time, decisions, provider calls,
+known costs, checks, remaining risks and next owner. Derive role durations
+from exact completion receipts. Keep unknowns explicit and never sum
+concurrent role times as wall time. Reuse the existing run report and link
+the underlying receipts. No separate timer process or log is needed.
 
 At writer handoff, the manager records in the existing work-unit outcome that
 the writer made no edit, if applicable, and gives the reason or marks it unknown.
@@ -239,11 +228,7 @@ For optional machine checks, read [evidence-format.md](evidence-format.md).
 For diagnostics, activity/usage reports, or upgrade previews, read
 [maintenance.md](maintenance.md). Helpers never declare completion.
 
-At every terminal complete or incomplete handoff, reconcile overall wall time
-against the exclusive phases. Report coverage percentage and unattributed time
-prominently; the total must approximately equal exclusive phases plus
-unattributed time. Include nested active/tool/agent/user waits, useful overlap,
-retries, repeated checks, discarded work, and outcomes delivered. Rank the
-three slowest units and state evidence-backed inconsistencies or efficiency
-improvements. Mark unavailable historical timing as `unknown`; never invent
-precision or present a partial measured interval as the whole task.
+When asked for detailed diagnostics, show measured phase and wait times,
+overlap, retries, discarded work, repeated checks and the slowest units.
+Compare exclusive phase totals with elapsed time, identify uncovered time
+and explain material gaps. Mark unobserved intervals unknown.

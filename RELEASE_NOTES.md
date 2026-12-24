@@ -1,3 +1,34 @@
+# 0.19.0
+
+- Change a role’s supported effort for the current conversation. Medium and
+  High on Astra 6.3 and Opus 5.6 share compatible qualification evidence.
+  A change or reset starts a new provider session and keeps review counts.
+- Preview missing capabilities and optional fallback costs separately.
+  Authorize a bounded batch and save verified passes independently outside
+  the package and project. Older evidence without launcher and collector
+  identity needs a one-time refresh. Codex readers now support automated
+  checks alongside Codex writers and Claude.
+- Prepare the launch arguments and expected receipt together, then check
+  the saved digest when waiting. Use a short report for routine work and
+  request detailed timing when needed.
+- Document known consumers and checks to skip size-only exploration.
+  Explicit requests, broad audits, risky boundaries and uncertainty still
+  trigger exploration.
+
+# 0.18.0
+
+- Choose a qualified agent for any delegated role across tasks in the current
+  manager conversation. Change or clear individual choices anytime. New
+  conversations use saved defaults.
+- Check the effective assignments in the doctor and pass the selected profile
+  through direct and cmux launches. Retained overrides verify the previous
+  receipt and result before resuming. Final verification stays fresh.
+- Qualify alternative profiles before assigning them. Claude probes now give
+  the file tool the exact challenge path to avoid unnecessary searches.
+- On 2026-12-23, live checks passed for Codex 0.180.0 with Astra 6.3 High
+  readers and a Medium writer, and Claude Code 2.1.357 with Opus 5.6 High
+  readers. Both retained and fresh read-only sessions were checked.
+
 # 0.17.0
 
 - Users can extend reviews, waive selected recommendations or accept an exact

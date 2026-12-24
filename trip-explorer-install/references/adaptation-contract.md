@@ -2,7 +2,7 @@
 
 The generic package owns workflow roles, approval boundaries, proportional
 ownership/dependency mapping, review accounting, scoped snapshot safety,
-verification pacing, final-repair semantics, reconciled task timing, and
+verification pacing, final-repair semantics, task duration and optional timing diagnostics, and
 optional cmux projection.
 A project installation owns repository-specific guidance, delegated-role
 profiles/adapters, preflight evidence, documentation ownership, build/test
@@ -115,8 +115,14 @@ Select only checks applicable to the candidate and record freshness and
 invalidation.
 
 `.agents/trip-explorer/adapters.json` defines built-in CLI, native-agent, and
-structured custom-CLI adapters without credentials. `preflight.json` records a
-successful live invocation and capability receipt for every referenced profile.
+structured custom-CLI adapters without credentials. `preflight.json` preserves
+the installation's manual receipts and any compatible initial evidence.
+Only when every required capability has matching portable user proof
+may an installation supply `{"receipts":[]}`. Include manual receipts for
+native, custom and AGY roles in mixed setups. Never fabricate a receipt or
+repeat a covered probe to populate this file.
+Keep live capability updates in the trusted external store. Reuse proof for
+supported effort changes only under the [qualification rules](../assets/templates/trip-explorer-workflow/references/maintenance.md#optional-provider-qualification).
 The active host agent remains manager. Never substitute another adapter,
 provider, model, effort, authority, or session mode.
 
@@ -131,9 +137,16 @@ owned by the active host manager rather than the CLI runner.
 
 Preserve the workflow's direct launch and approval reuse contract when adapting
 the skill. Keep the absolute installed launcher, action, project, global state
-when selected, workspace when applicable and role ahead of all attempt-specific
-arguments. Keep preparation, verification and logs outside the host execution
+when selected, workspace when applicable, role and any explicit
+`--session-profile` and `--session-effort` ahead of attempt-specific arguments.
+Keep preparation, verification and logs outside the host execution
 request. Preserve native trust decisions and independent review gates.
+
+Keep saved role assignments as defaults. Apply [session role overrides](../assets/templates/trip-explorer-workflow/SKILL.md#session-role-overrides)
+from the current manager conversation only. Pass the selected profile ID
+and requested effort through the direct and cmux routes. For a retained override resume include
+`--resume-from` with the matching prior completion receipt. Preserve the
+logical role, exact permissions and remaining review counts.
 
 CLI compatibility is capability-based. The package release notes record dated
 qualification results with the CLI versions and profiles that were exercised.

@@ -14,6 +14,8 @@ Read the [progression policy](assets/progression-policy.json) and
 [user decisions](references/review-budgets.md#user-decisions) before planning or dispatch.
 Apply these rules throughout this skill and its references. Explicit user choices govern
 every advisory stage, including unavailable roles and final disposition.
+Honor explicit [session role overrides](#session-role-overrides) before
+checking profiles or preparing a launch.
 Record exceptions separately. Preserve launch, ownership and permission
 requirements for all work actually performed.
 
@@ -43,10 +45,10 @@ verification matrix is a project-adaptation gap; do not invent a substitute.
 Read [report preferences](references/reports.md) and `testing.coverage` before planning.
 If coverage is not `minimal`, `moderate`, or `extensive`, ask the user to select one.
 
-Resolve every delegated role through `roles.<role>.profile`, then its profile and adapter. The active host agent remains manager; never launch or substitute another manager.
-Require the configured adapter, provider, model, effort, authority, and session mode to match successful installed preflight evidence. Never store or expose credentials.
+Resolve each delegated role through its active override or the saved `roles.<role>.profile` default. The active host agent remains manager.
+Require current [capability evidence](references/maintenance.md#optional-provider-qualification) for the selected adapter, provider, model, tier, authority and session mode. Check requested effort support separately. Never store or expose credentials.
 At task start, recheck adapter availability and compare canonical CLI executable/version and adapter fingerprint with receipts using the optional doctor or equivalent checks (custom CLIs use their safe identity check). The AGY runner also checks runtime identity before dispatch. For native profiles compare available host identity and fingerprint, disclosing absent stable identity as described in [preflight](../trip-explorer-init/SKILL.md#invocation-preflight).
-Missing required CLI identity, changed profile/runtime, or unestablished native continuity requires affected live preflight under existing authorization. An absent stable native identifier alone is not drift; version drift invalidates proof, not eligibility.
+Missing or stale evidence for the selected profile or runtime, or unestablished native continuity, requires affected live preflight under existing authorization. An absent stable native identifier alone is not drift; version drift invalidates proof, not eligibility.
 CLI versions are tested snapshots, not an allowlist or range; apply [capability-based selection and preflight](../trip-explorer-init/SKILL.md#delegated-role-selection) to unlisted versions too.
 Use the existing configuration process for a qualified native-agent/custom adapter if the built-in interface is incompatible. Never silently drop authority flags or substitute profiles. Follow the recovery rules before replacing a failed call.
 
@@ -111,6 +113,45 @@ and delegation; the adapter must enforce read-only authority rather than rely
 on prose alone. Missing or mismatched capability blocks that launch.
 
 Never inspect while a writer is active.
+
+## Session role overrides
+
+When the user says “use Astra High for plan review this session”, apply
+that choice across tasks in the current manager conversation until changed
+or cleared. Honor narrower limits. Carry active choices and their scope in
+the host's conversation handoff through compaction. Never rewrite saved
+defaults. A new conversation starts with defaults even on a resumed task.
+Each task report records the effective role, profile and scope as history.
+
+Resolve the user's choice to a compatible profile in the trusted installation.
+For identical profiles prefer the ID for that role. Keep the same ID on resume.
+Apply a clear choice without asking again or waiting for a
+capacity failure. Keep other roles unchanged. Recheck exact proof and sharing
+permissions for each project. If ambiguous, missing or incompatible, explain
+the gap and offer clarification, qualification or another explicit decision.
+Never silently substitute a default or fallback. Selection grants no new
+access, data sharing, live probes or retries.
+
+The launcher accepts qualified built-in CLI profiles. Use the host's
+verified native procedure for native roles. Custom CLI overrides need a
+manual adapter procedure outside this selector. Explain that limitation
+before dispatch. Never route a native or custom role through a built-in CLI.
+
+Pass `--session-profile ROLE=PROFILE` for explicit profiles and
+`--session-effort ROLE=EFFORT` for explicit effort to the doctor. On a
+supported built-in model, “use Medium for plan review this session” can
+reuse [matching capability evidence](references/maintenance.md#optional-provider-qualification).
+Keep tested, requested and reported effort separate. Treat missing provider
+metadata as unknown. Changing or clearing effort follows the same fresh
+generation and resume rules as changing the profile.
+Use the logical role and selected profile in expectations and follow the
+[launch contract](references/cmux-recovery.md#direct-launch-and-approval-reuse).
+When a binding changes, including on reset, reconcile outstanding attempts,
+then start a new generation and provider session. Preserve ownership,
+findings, verdicts and consumed review counts. Before any retained resume,
+including after a reset or a new conversation, compare the prior receipt and
+reported generation with the current task, lane, role, profile and effort. Start a
+new session if they differ. Keep provider sessions separate across roles and tasks.
 
 ## Identity and accounting
 

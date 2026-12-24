@@ -19,7 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from role_config import validate_role_configuration
+from role_config import capability_identity, validate_role_configuration
+from workflow_doctor import adapter_fingerprint
 import cmux_role_runner
 from cmux_role_runner import claude_command, codex_command
 from run_report import RUNNER_STAGING, status_path
@@ -52,11 +53,11 @@ class PackageTest(unittest.TestCase):
             }
         }
         profiles = {
-            "codex-explorer": {"adapter": "codex-cli", "authority": "read-only", "effort": "high", "model": "gpt-explorer", "provider": "openai", "session": "retained"},
-            "codex-plan": {"adapter": "codex-cli", "authority": "read-only", "effort": "xhigh", "model": "gpt-review", "provider": "openai", "session": "retained"},
-            "codex-writer": {"adapter": "codex-cli", "authority": "workspace-write", "effort": "xhigh", "model": "gpt-writer", "provider": "openai", "session": "retained"},
-            "claude-review": {"adapter": "claude-cli", "authority": "read-only", "effort": "max", "model": "reviewer", "provider": "anthropic", "session": "retained"},
-            "claude-final": {"adapter": "claude-cli", "authority": "read-only", "effort": "max", "model": "verifier", "provider": "anthropic", "session": "fresh"},
+            "codex-explorer": {"adapter": "codex-cli", "authority": "read-only", "effort": "high", "model": "gpt-5.2", "provider": "openai", "session": "retained"},
+            "codex-plan": {"adapter": "codex-cli", "authority": "read-only", "effort": "medium", "model": "gpt-6.3-astra", "provider": "openai", "session": "retained"},
+            "codex-writer": {"adapter": "codex-cli", "authority": "workspace-write", "effort": "xhigh", "model": "gpt-5.3-codex", "provider": "openai", "session": "retained"},
+            "claude-review": {"adapter": "claude-cli", "authority": "read-only", "effort": "max", "model": "claude-opus-4-6", "provider": "anthropic", "session": "retained"},
+            "claude-final": {"adapter": "claude-cli", "authority": "read-only", "effort": "max", "model": "claude-sonnet-4-6", "provider": "anthropic", "session": "fresh"},
         }
         config = {
             "documentation": {"no_change_text": "No durable guidance changed."},
@@ -159,7 +160,6 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(workflow_doctor.resolve_executable(str(alias), root, builtin="agy"), str(agy.resolve()))
 
     def test_agy_install_doctor_and_role_dispatch(self) -> None:
-        from workflow_doctor import adapter_fingerprint
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             project = self.project(root)
@@ -424,22 +424,14 @@ class PackageTest(unittest.TestCase):
     def test_codex_runner_uses_selected_implementer_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            project = self.project(root)
-            files = self.role_files(root)
-            self.installed_role_state(project, files)
-            runtime = project / ".local/trip-explorer/test"
-            runtime.mkdir(parents=True)
-            prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
-            prompt.write_text("Implement the bounded change.\n")
+            body = ("print('session id: 11111111-1111-4111-8111-111111111111', file=sys.stderr)\n"
+                    "pathlib.Path(a[a.index('--output-last-message')+1]).write_text('done\\n')\n")
+            argv, env, result, receipt = self.runner_fixture(root, "codex", body)
             log = root / "args.json"
-            fake = root / "codex"
-            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\nprint('session id: 11111111-1111-4111-8111-111111111111', file=sys.stderr)\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('done\\n')\n")
-            fake.chmod(0o755)
-            env = os.environ.copy(); env["PATH"] = str(root) + os.pathsep + env["PATH"]; env["ARGS"] = str(log)
-            run = command(str(SCRIPTS / "cmux_role_runner.py"), "--role", "implementer", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt), env=env)
+            run = command(*argv, env=env)
             self.assertEqual(run.returncode, 0, run.stderr)
             args = json.loads(log.read_text())
-            self.assertEqual(args[args.index("--model") + 1], "gpt-writer")
+            self.assertEqual(args[args.index("--model") + 1], "gpt-5.3-codex")
             self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
             self.assertEqual(json.loads(receipt.read_text())["adapter"], "codex-cli")
             self.assertEqual(json.loads(receipt.read_text())["native_session_id"], "11111111-1111-4111-8111-111111111111")
@@ -448,22 +440,12 @@ class PackageTest(unittest.TestCase):
     def test_claude_runner_uses_selected_fresh_final_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            project = self.project(root)
-            files = self.role_files(root)
-            self.installed_role_state(project, files)
-            runtime = project / ".local/trip-explorer/test"
-            runtime.mkdir(parents=True)
-            prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
-            prompt.write_text("Verify the frozen candidate.\n")
+            argv, env, result, receipt = self.runner_fixture(root, "claude", "final('APPROVED\\n')\n", role="final_verifier")
             log = root / "args.json"
-            fake = root / "claude"
-            fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\nprint(json.dumps(dict(type='result', subtype='success', is_error=False, session_id=a[a.index('--session-id')+1], result='APPROVED\\n')))\n")
-            fake.chmod(0o755)
-            env = os.environ.copy(); env["PATH"] = str(root) + os.pathsep + env["PATH"]; env["ARGS"] = str(log)
-            run = command(str(SCRIPTS / "cmux_role_runner.py"), "--role", "final_verifier", "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt), env=env)
+            run = command(*argv, env=env)
             self.assertEqual(run.returncode, 0, run.stderr)
             args = json.loads(log.read_text())
-            self.assertEqual(args[args.index("--model") + 1], "verifier")
+            self.assertEqual(args[args.index("--model") + 1], "claude-sonnet-4-6")
             self.assertIn("--safe-mode", args)
             self.assertIn("--restricted", args)
             self.assertIn("--strict-mcp-config", args)
@@ -478,21 +460,60 @@ class PackageTest(unittest.TestCase):
     def runner_fixture(self, root: Path, provider: str, body: str, *, role: str | None = None,
                        install: bool = False) -> tuple[list[str], dict[str, str], Path, Path]:
         project = self.project(root)
+        fake = root / provider
+        helpers = """#!/usr/bin/env python3
+import json,os,pathlib,sys
+a=sys.argv[1:]
+if a == ['--version']:
+ print('1.2.3')
+ sys.exit(0)
+pathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))
+model=a[a.index('--model')+1]
+"""
+        if provider == "claude":
+            helpers += """session=a[a.index('--resume' if '--resume' in a else '--session-id')+1]
+def emit(event):
+ print(json.dumps(event), flush=True)
+def final(text):
+ emit(dict(type='result', subtype='success', is_error=False, session_id=session, result=text))
+emit(dict(type='system', subtype='init', session_id=session, model=model))
+"""
+        else:
+            helpers += """print('OpenAI Codex v1.2.3', file=sys.stderr)
+print('--------', file=sys.stderr)
+print('model:', model, file=sys.stderr)
+print('provider: openai', file=sys.stderr)
+print('approval: never', file=sys.stderr)
+effort=next(v for v in a if v.startswith('model_reasoning_effort='))
+print('reasoning effort:', json.loads(effort.split('=',1)[1]), file=sys.stderr)
+"""
+        fake.write_text(helpers + body)
+        fake.chmod(0o755)
+        if role == "code_reviewer" and provider == "codex":
+            # Clearing the override must reach the guard with a proven Claude default.
+            shutil.copy(fake, root / "claude")
+        files = self.role_files(root)
+        config, adapters, proof = [json.loads(path.read_text()) for path in files]
+        for entry in proof["receipts"]:
+            adapter = adapters["adapters"][entry["adapter"]]
+            executable = root / adapter["builtin"]
+            if executable.exists():
+                profile = config["profiles"][entry["profile_ids"][0]]
+                runtime_identity = dict(cli_executable=str(executable.resolve()), cli_version="1.2.3",
+                                        adapter_sha256=adapter_fingerprint(adapter))
+                entry.update(capability_identity(profile, adapter, runtime_identity), continuity=True,
+                             capability="read-only" if profile["authority"] == "read-only" else "read-write",
+                             effective_model=profile["model"])
+        files[2].write_text(json.dumps(proof))
         if install:
-            installed = self.install(project, self.role_files(root))
+            installed = self.install(project, files)
             self.assertEqual(installed.returncode, 0, installed.stderr)
         else:
-            self.installed_role_state(project, self.role_files(root))
+            self.installed_role_state(project, files)
         runtime = project / ".local/trip-explorer/test"
         runtime.mkdir(parents=True)
         prompt, result, receipt = runtime / "prompt", runtime / "result", runtime / "receipt.json"
         prompt.write_text("Perform the assigned role.")
-        fake = root / provider
-        helpers = ""
-        if provider == "claude":
-            helpers = "session=a[a.index('--resume' if '--resume' in a else '--session-id')+1]\ndef emit(event):\n print(json.dumps(event), flush=True)\ndef final(text):\n emit(dict(type='result', subtype='success', is_error=False, session_id=session, result=text))\n"
-        fake.write_text("#!/usr/bin/env python3\nimport json,os,pathlib,sys\na=sys.argv[1:]\npathlib.Path(os.environ['ARGS']).write_text(json.dumps(a))\n" + helpers + body)
-        fake.chmod(0o755)
         env = os.environ.copy()
         env.update(PATH=str(root) + os.pathsep + env["PATH"], ARGS=str(root / "args.json"))
         arguments = [str(SCRIPTS / "cmux_role_runner.py"), "--role", role or ("implementer" if provider == "codex" else "code_reviewer"), "--project", str(project), "--prompt-file", str(prompt), "--result-file", str(result), "--completion-file", str(receipt)]
@@ -543,11 +564,12 @@ class PackageTest(unittest.TestCase):
         for provider in ("codex", "claude"):
             with self.subTest(provider=provider), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                body = "print('diagnostic', file=sys.stderr)\n"
+                body = ""
                 if provider == "codex":
                     body += f"print('\\x1b[1msession id:\\x1b[0m {session}', file=sys.stderr)\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL\\n')\n"
                 else:
                     body += "final('FINAL\\n')\n"
+                body += "print('diagnostic', file=sys.stderr)\n"
                 args, env, result, receipt = self.runner_fixture(root, provider, body)
                 run = command(*args, "--resume-session", session, env=env)
                 self.assertEqual(run.returncode, 0, run.stderr)
@@ -563,6 +585,86 @@ class PackageTest(unittest.TestCase):
                 delivered = json.loads((root / "args.json").read_text())
                 self.assertNotIn("--no-session-persistence", delivered)
                 self.assertNotIn("--last", delivered)
+
+    def test_session_profile_rebinds_only_this_role_and_requires_matching_resume_evidence(self) -> None:
+        session = "11111111-1111-4111-8111-111111111111"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            body = (f"print('session id:', os.environ.get('LANE_SESSION', '{session}'), file=sys.stderr)\n"
+                    "pathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n")
+            args, env, result, receipt = self.runner_fixture(root, "codex", body, role="code_reviewer")
+            state = root / "project/.agents/trip-explorer"
+            config = (state / "config.json").read_bytes()
+            proof = json.loads((state / "preflight.json").read_text())
+            start = command(*args, "--session-profile", "codex-plan", "--session-effort", "high", env=env)
+            self.assertEqual(start.returncode, 0, start.stderr)
+            first = json.loads(receipt.read_text())
+            self.assertEqual((first["role"], first["profile"], first["model"], first["resumed"]),
+                             ("code_reviewer", "codex-plan", "gpt-6.3-astra", False))
+            self.assertEqual((state / "config.json").read_bytes(), config)
+
+            self.assertEqual((first["requested_effort"], first["tested_effort"], first["observed_effort"]),
+                             ("high", "medium", "high"))
+
+            def resume(label, profile="codex-plan", role="code_reviewer", prior=receipt, native=session, effort="high"):
+                argv = args.copy()
+                argv[argv.index("--role") + 1] = role
+                argv[argv.index("--result-file") + 1] = str(result.with_name(label))
+                completion = receipt.with_name(label + ".json")
+                argv[argv.index("--completion-file") + 1] = str(completion)
+                if profile is not None:
+                    argv.extend(("--session-profile", profile))
+                if effort:
+                    argv.extend(("--session-effort", effort))
+                argv.extend(("--resume-session", native))
+                if prior:
+                    argv.extend(("--resume-from", str(prior)))
+                run = command(*argv, env=env)
+                row = json.loads(completion.read_text())
+                if label == "valid":
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertTrue(row["resumed"])
+                else:
+                    self.assertEqual(row["delivery_state"], "pre-dispatch-failed", run.stderr)
+                    if label == "cleared":
+                        self.assertIn("requires --resume-from", row["error"])
+
+            sibling = args.copy()
+            sibling[sibling.index("--result-file") + 1] = str(result.with_name("sibling"))
+            sibling[sibling.index("--completion-file") + 1] = str(receipt.with_name("sibling.json"))
+            second = command(*sibling, "--session-profile", "codex-plan", "--session-effort", "high",
+                             env=dict(env, LANE_SESSION=str(uuid.uuid4())))
+            self.assertEqual(second.returncode, 0, second.stderr)
+            resume("valid")
+            resume("changed-effort", effort="medium")
+            resume("cleared-effort", effort=None)
+            resume("cleared", profile=None, prior=None, effort=None)
+            resume("cleared-old-receipt", profile=None, effort=None)
+            resume("missing", prior=None)
+            resume("empty", native="", prior=None)
+            resume("profile", profile="codex-explorer", effort=None)
+            resume("role", role="explorer")
+            resume("uuid", native=str(uuid.uuid4()))
+            other = receipt.parent.parent / "different-task"
+            other.mkdir()
+            for path in (receipt, result):
+                shutil.copyfile(path, other / path.name)
+            resume("cross-task", prior=other / receipt.name)
+            result.write_text("changed")
+            resume("artifact")
+            result.write_text("FINAL")
+            reset = [str(result.with_name("reset")) if arg == str(result) else
+                     str(receipt.with_name("reset.json")) if arg == str(receipt) else arg for arg in args]
+            reset_run = command(*reset, "--session-profile", "codex-plan", env=env)
+            self.assertEqual(reset_run.returncode, 0, reset_run.stderr)
+            resume("stale-generation")
+            # A missing receipt for a replaced default must not block another role.
+            proof["receipts"] = [r for r in proof["receipts"] if "claude-review" not in r["profile_ids"]]
+            (state / "preflight.json").write_text(json.dumps(proof))
+            with patch.dict(os.environ, env):
+                self.assertEqual(cmux_role_runner.load_role(root / "project", "explorer")[0]["id"], "codex-explorer")
+                with self.assertRaisesRegex(RuntimeError, "repeat affected profile preflight"):
+                    cmux_role_runner.load_role(root / "project", "code_reviewer")
 
     def test_runner_rejects_fresh_resume_invalid_ids_and_reused_artifacts_before_launch(self) -> None:
         for scenario in ("fresh", "invalid", "missing-value", "stale-result", "stale-receipt", "alias", "symlink"):
@@ -597,9 +699,16 @@ class PackageTest(unittest.TestCase):
         cases = [
             ("claude", "print('diagnostic', file=sys.stderr)\nsys.exit(7)\n", [], 7),
             ("claude", "pass\n", [], 1),
+            ("claude", "emit(dict(type='assistant',message=dict(model='wrong')))\nfinal('ok')\n", [], 1),
+            ("claude", "emit(dict(type='assistant',effort='low'))\nfinal('ok')\n", [], 1),
+            ("claude", "emit(dict(type='assistant',message=dict(effectiveModel='wrong')))\nfinal('ok')\n", [], 1),
+            ("claude", "emit(dict(type='assistant',effective_effort='low'))\nfinal('ok')\n", [], 1),
+            ("claude", "emit(dict(type='assistant',effective_reasoning_effort='low'))\nfinal('ok')\n", [], 1),
+            ("claude", "emit(dict(type='assistant',message=dict(model_reasoning_effort='low')))\nfinal('ok')\n", [], 1),
             ("claude", "print('not a stream event')\n", [], 1),
             ("codex", "print('session id: 11111111-1111-4111-8111-111111111111', file=sys.stderr)\n", [], 1),
-            ("codex", "pathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n", [], 1),
+            ("codex", "print('--------\\nuser\\nsession id: 11111111-1111-4111-8111-111111111111', file=sys.stderr)\n"
+                      "pathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n", [], 1),
             ("codex", "print('session id: 22222222-2222-4222-8222-222222222222', file=sys.stderr)\npathlib.Path(a[a.index('--output-last-message')+1]).write_text('FINAL')\n", ["--resume-session", "11111111-1111-4111-8111-111111111111"], 1),
         ]
         for provider, body, extra, expected in cases:
@@ -625,10 +734,9 @@ class PackageTest(unittest.TestCase):
                 adapters_file = root / "project/.agents/trip-explorer/adapters.json"
                 adapters = json.loads(adapters_file.read_text())
                 executable = root / "codex"
-                adapters["adapters"]["codex-cli"]["executable"] = str(executable)
-                adapters_file.write_text(json.dumps(adapters))
                 if setup_error == "stale-executable":
-                    executable.unlink()
+                    adapters["adapters"]["codex-cli"]["executable"] = str(root / "removed")
+                    adapters_file.write_text(json.dumps(adapters))
                 elif setup_error == "missing-interpreter":
                     executable.write_text(f"#!{root / 'missing-interpreter'}\n")
                 elif setup_error == "malformed-config":
@@ -832,7 +940,10 @@ class PackageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             args, env, result, receipt = self.runner_fixture(root, "claude", "print('FINAL')\n")
-            (root / "claude").write_text("#!/nonexistent/trip-test-interpreter\n")
+            # Pass the version check, then fail at the actual spawn.
+            (root / "claude").write_text("#!/usr/bin/env python3\nfrom pathlib import Path\n"
+                                         "Path(__file__).write_text('#!/nonexistent/trip-test-interpreter\\n')\n"
+                                         "print('1.2.3')\n")
             run = command(*args, env=env)
             self.assertEqual(run.returncode, 1)
             value = json.loads(receipt.read_text())
@@ -861,11 +972,14 @@ class PackageTest(unittest.TestCase):
 
     def test_approved_launch_scope_cannot_be_overridden_by_trailing_flags(self) -> None:
         for launcher in (["cmux_role_runner.py"], ["cmux_observer.py", "launch", "--workspace", "workspace:7"]):
-            scope = ["--project", "/project", "--global-state", "/state", "--role", "code_reviewer"]
+            scope = ["--project", "/project", "--global-state", "/state", "--role", "code_reviewer",
+                     "--session-profile", "codex-plan", "--session-effort", "high"]
             suffix = ["--prompt-file", "/prompt", "--result-file", "/result", "--completion-file", "/receipt"]
-            overrides = ["--role=implementer", "--project=/other", "--global-state=/other"]
+            overrides = ["--role=implementer", "--project=/other", "--global-state=/other", "--session-profile=other", "--session-effort=medium"]
             if "launch" in launcher:
                 overrides.append("--workspace=workspace:8")
+            abbreviated = command(str(SCRIPTS / launcher[0]), *launcher[1:], *scope, *suffix, "--session-eff=high")
+            self.assertEqual(abbreviated.returncode, 2, abbreviated.stderr)
             for override in overrides:
                 with self.subTest(launcher=launcher, override=override):
                     run = command(str(SCRIPTS / launcher[0]), *launcher[1:], *scope, *suffix, override)
@@ -935,7 +1049,7 @@ class PackageTest(unittest.TestCase):
 
                 # Execute one delivery per attempt with the installed project runner and local provider.
                 expected = dict(project=str(project), role=role, profile="claude-review", provider="anthropic",
-                                adapter="claude-cli", model="reviewer", reasoning_effort="max", service_tier=None,
+                                adapter="claude-cli", model="claude-opus-4-6", reasoning_effort="max", service_tier=None,
                                 authority="read-only", session="retained", resume_session=session,
                                 invocation_id=invocation, result_file=str(result), completion_file=str(completion))
                 run = subprocess.run(render(runner, values, False), cwd=project, env=env,
@@ -965,8 +1079,14 @@ class PackageTest(unittest.TestCase):
                 ) as call, patch("cmux_observer.subprocess.run") as probe, patch(
                     "cmux_observer.role_surface", return_value=("pane:2", surface or "surface:3")
                 ) as select:
-                    probe.return_value.stdout = "--invocation-id --global-state"
+                    override = role == "plan_reviewer"
+                    if override:
+                        args.session_profile = "alternate"
+                        args.session_effort = "medium"
+                        if resume:
+                            args.resume_from = Path("/prior completion")
                     self.assertEqual(cmux_observer.launch(args, "cmux"), 0)
+                    probe.assert_not_called()
                     commands = [value.args[1:] for value in call.call_args_list]
                     select.assert_called_once_with("cmux", args.workspace, surface)
                     self.assertEqual([cmd[0] for cmd in commands], ["rename-tab", "send", "send-key"])
@@ -974,9 +1094,11 @@ class PackageTest(unittest.TestCase):
                     delivered = shlex.split(commands[-2][-1])
                     self.assertEqual(delivered[2:], [
                         "--project", str(args.project.resolve()), "--global-state", str(args.global_state),
-                        "--role", role, "--invocation-id", invocation, "--prompt-file", "/prompt",
+                        "--role", role, *(["--session-profile", "alternate", "--session-effort", "medium"] if override else []),
+                        "--invocation-id", invocation, "--prompt-file", "/prompt",
                         "--result-file", "/result", "--completion-file", "/receipt",
-                    ] + (["--resume-session", session] if resume else []))
+                    ] + (["--resume-session", session] if resume else [])
+                      + (["--resume-from", "/prior completion"] if override and resume else []))
 
     def test_cmux_launch_preserves_in_runtime_symlink_paths_for_runner_rejection(self) -> None:
         import argparse

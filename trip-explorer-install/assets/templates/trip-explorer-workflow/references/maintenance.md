@@ -113,7 +113,7 @@ separate and may still be available. Only sessions with a known ID enter these
 session counters. The legacy `unattributable_or_uncertain_sessions` field remains
 their combined count for existing consumers.
 Nested/parallel role durations do not equal total workflow elapsed time. Keep
-exclusive workflow phases, manual timing, and acceptance decisions in the
+overall elapsed time and acceptance decisions in the
 manager's existing ledger.
 
 ## Global setup and discovery
@@ -186,25 +186,35 @@ reassessment. Preserve unassigned work.
 
 ## Exact role results
 
-Before dispatch, reserve a new canonical UUID and fresh absolute result and
-completion paths per CLI attempt. Record these, the expected profile and
-any requested resume ID. Pass the UUID via `--invocation-id` to the runner
-or observer launch. An echoed ID alone establishes no delivery. Use matching
-helper versions. Native calls stay in the host and report.
-
-Write an ignored JSON array in the task directory before launching. Each
-object contains `project` (absolute root), `invocation_id`, `role`, `profile`,
-`provider`, `adapter`, `model`, `reasoning_effort`, `service_tier`, `authority`,
-`session`, `resume_session`, `completion_file` and `result_file`. Use JSON null
-for unset effort, tier or resume. Hash the file and keep the digest in the
-report. Verify it before waiting and on resume. Follow the
-[direct launch contract](cmux-recovery.md#direct-launch-and-approval-reuse)
-between preparation and verification. Never combine either with the
-privileged command.
+Prepare one attempt in the ordinary sandbox using trusted helpers, the
+logical role and an existing prompt in the ignored task directory.
 
 ```sh
-python3 "$BIN/run_report.py" --project . --expect "$expect" --wait-seconds 600 --format json
+python3 "$BIN/prepare_launch.py" --project "$PWD" --global-state "$STATE" \
+  --role "$role" --prompt-file "$prompt"
 ```
+
+Omit the state pair in project mode. For cmux add `--workspace` with
+the verified workspace, and `--surface` when reusing an idle role tab.
+Include explicit `--session-profile` and `--session-effort` selections.
+Supply both `--resume-session` and `--resume-from` on retained resumes.
+A change or reset always starts fresh.
+
+Record `attempt`, `expect` and `expect_sha256` before launch. The helper
+reserves a new UUID directory and writes all 14 expected fields. It never
+runs the provider. Check `argv` and `prefix` against the selected role and
+[launch contract](cmux-recovery.md#direct-launch-and-approval-reuse).
+Submit that one literal command separately. Verify using the original
+manager-held digest, never a digest derived from a returned receipt.
+
+```sh
+python3 "$BIN/run_report.py" --project "$PWD" --expect "$expect" \
+  --expect-sha256 "$expect_sha256" --wait-seconds 600 --format json
+```
+
+Keep older saved expectations and their original digests. Use the same
+wait command for an existing array of concurrent operations. Native roles
+stay in the host and report.
 
 One foreground wait covers all named operations. Zero seconds checks once.
 Exit 0 means all executions verified, 1 confirms failure and 2 indicates
@@ -216,29 +226,54 @@ No result authorizes retries or establishes reviewer approval.
 
 ## Optional provider qualification
 
-Global dispatch requires exact evidence, including `continuity: true` and
-`capability` equal to `read-only` or `read-write` for the selected authority.
-Require actual nonce, tool and session evidence before recording these fields.
-Retained roles must recall a hidden value in the exact original session.
-Fresh roles must start a distinct session without it. Verify the executable,
-version, adapter fingerprint and model evidence for each profile. Unknown
-continuity, a mismatched runtime or an unverified execution context requires
-manual resolution before use. Do not copy old proof into a changed profile.
-
-Use this offline quota preview for explicitly selected profiles.
+Use `qualify.py` from the trusted distribution. Run from the active Git root.
+Set `STATE` to the absolute trusted assets directory or to
+`$PWD/.agents/trip-explorer` for an installed project. An installed project
+can select probes. It cannot promote project receipts to global authority.
+Keep each project's sharing decisions separate.
 
 ```sh
-python3 "$BIN/qualify.py" --state "$STATE" --profile "$profile_id"
+python3 "$BIN/qualify.py" --state "$STATE" --role plan_reviewer
 ```
 
-Repeat `--profile` as needed. Only after specific authorization for the
-selected live calls, add both `--authorize-live` and `--output` with a new
-absolute evidence path beneath the trusted state directory. Each distinct
-missing or drifted profile may use two provider turns. The helper checks
-runtime versions and uses disposable workspaces. Review its separate results
-and reconcile matching receipts manually. It never activates profiles.
+Repeat `--role` or `--profile` for the required set. Omit both to preview
+the saved primary roles. Include `--fallback-profile` for conditional prices.
+A local version check costs no provider turns. Show covered, automated,
+manual and blocked items, the binaries, roles, requested effort, ceiling
+and saving policy. Ask once whether to spend the listed network and quota
+calls and save each verified success. Mention synthetic files and possible
+provider history. Only include `--include-fallback` if that fallback is
+needed and explicitly approved in the quoted preview.
 
-Automation supports Codex writers and Claude profiles with exact model and
-tool metadata. Use manual preflight for aliases without exact evidence,
-read-only Codex, AGY, native or custom profiles, and unsupported contexts.
-Do not substitute roles or infer permission from a preview or a failed probe.
+Repeat the exact selected preview arguments plus
+`--authorize-live "$preview_sha256" --max-calls "$calls"` after approval.
+If the ceiling is zero there are no calls to authorize. Honor every blocked
+item. Reconcile ambiguous attempts against the original invocation.
+Never replay an approval or retry a failed probe automatically. If interrupted,
+identify the attempt with `capability_store.latest`. Only after independently
+confirming termination, settle a pending or ambiguous attempt as `fail` using
+`capability_store.finish` with that exact identity and attempt ID. Keep an
+unresolved attempt blocked. A new batch requires a new preview and consent.
+
+The private `$HOME/.trip-explorer-qualification/capabilities.json` history is
+separate from installation records. Access requires the current user's
+private directory and files. Use the latest verified result for each exact
+CLI path/version, built-in adapter fingerprint, provider, model, tier,
+authority, session mode, execution context and compatible launch and
+collector contracts. Bump the relevant contract in `capability_identity`
+when sandbox, tool, command or collection semantics change. Never relabel
+legacy evidence. Only Medium and High on `gpt-6.3-astra` and
+`claude-opus-5-6` share effort evidence. Keep tested, requested and
+reported values separate. Unknown support needs a targeted option check
+before use. No aliases, custom adapters or AGY inherit this exception.
+
+A disposable two-turn probe checks a hidden value, expected file effects,
+and retained recall or fresh-to-fresh isolation. A reported sandbox and
+no unexpected writes do not prove an attempted write was denied.
+Manual profiles keep their adapter-specific procedures. No probe grants
+permission to share a project or change a saved binding.
+
+For a compact task summary use
+`python3 "$BIN/run_report.py" --project "$PWD" --task "$context_id" --format html`
+or choose `--format markdown`. Omitting `--task` includes project history.
+Keep the overall elapsed time and decisions alongside this receipt summary.

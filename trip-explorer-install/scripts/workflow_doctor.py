@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -18,8 +17,11 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from role_config import BUILTIN_CLIS, compare_profile, is_antigravity, validate_role_configuration
-from validate_installed import check_item, inspect_installation
+import capability_store
+from role_config import (ADAPTER_KINDS, BUILTIN_CLIS, ROLE_REQUIREMENTS, compare_profile,
+                         is_antigravity, match_capability, parse_session_efforts,
+                         parse_session_profiles, selected_profile, uses_store)
+from validate_installed import check_item, check_role_bindings, inspect_installation, load_global_state
 
 
 VERSION_TIMEOUT = 5.0
@@ -28,7 +30,7 @@ VERSION_OUTPUT_LIMIT = 65536
 
 def adapter_fingerprint(adapter: dict[str, Any]) -> str:
     """Hash UTF-8 canonical JSON: sorted keys, compact separators, default ASCII escaping."""
-    return hashlib.sha256(json.dumps(adapter, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return capability_store.digest(adapter)
 
 
 def resolve_executable(executable: str, project: Path, *, builtin: str | None = None) -> str:
@@ -38,11 +40,27 @@ def resolve_executable(executable: str, project: Path, *, builtin: str | None = 
     # lookup happens in the manager cwd before the provider starts in project.
     # Canonicalize only after selecting the same non-cmux launcher candidate.
     candidate_name = Path(executable)
+    strict = builtin in ("codex", "claude")
+    if strict:
+        project = project.resolve(strict=True)
+        if executable != builtin and (not candidate_name.is_absolute() or ".." in candidate_name.parts):
+            raise ValueError("expected built-in command or absolute path")
+        # A checkout cannot nominate another binary, even by an absolute path.
+        if candidate_name.is_absolute():
+            approved = resolve_executable(builtin, project, builtin=builtin)
+            if candidate_name.resolve(strict=True) != Path(approved) or candidate_name.is_relative_to(project):
+                raise ValueError("executable does not match external PATH")
+            return approved
     candidates = [candidate_name] if candidate_name.is_absolute() else [Path(item) / executable for item in os.environ.get("PATH", "").split(os.pathsep) if item]
     for candidate in candidates:
+        if strict and (not candidate.is_absolute() or ".." in candidate.parts or candidate.is_relative_to(project)
+                       or candidate.parent.resolve().is_relative_to(project)):
+            continue
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         resolved = candidate.resolve(strict=True)
+        if strict and resolved.is_relative_to(project):
+            continue
         if builtin != "agy" and (is_antigravity(candidate.name) or is_antigravity(resolved.name)):
             raise ValueError("AGY executable requires the AGY built-in adapter")
         if "/cmux-cli-shims/" in candidate.as_posix():
@@ -53,12 +71,19 @@ def resolve_executable(executable: str, project: Path, *, builtin: str | None = 
     raise ValueError("real executable not found outside cmux shims/wrappers")
 
 
-def cli_version(executable: str, project: Path) -> str:
+def cli_version(executable: str, project: Path, *, outside_checkout: bool = False) -> str:
     """Read only --version, with bounded time/output and no raw output disclosure."""
+    environment = {**os.environ, "CMUX_CODEX_HOOKS_DISABLED": "1"}
+    if outside_checkout:
+        environment["PATH"] = os.pathsep.join(
+            item for item in os.get_exec_path() if Path(item).is_absolute()
+            and not Path(item).is_relative_to(project) and not Path(item).resolve().is_relative_to(project)
+        )
+        project = Path("/")
     process = subprocess.Popen(
         [executable, "--version"], cwd=project, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
-        env={**os.environ, "CMUX_CODEX_HOOKS_DISABLED": "1"},
+        env=environment,
     )
     output = bytearray()
     deadline = time.monotonic() + VERSION_TIMEOUT
@@ -120,6 +145,8 @@ def observe_runtime(
 ) -> dict[str, Any]:
     """Collect identity once per adapter, without invoking native or custom runtimes."""
     kind = adapter.get("kind")
+    if kind not in ADAPTER_KINDS:
+        kind = "invalid"
     runtime: dict[str, Any] = {"adapter": adapter_id, "kind": kind, "adapter_sha256": adapter_fingerprint(adapter)}
     if kind == "native-agent":
         runtime["status"] = "host-managed"
@@ -136,32 +163,32 @@ def observe_runtime(
             if external and Path(resolved).is_relative_to(project.resolve(strict=True)):
                 raise ValueError("global CLI must be outside the checkout")
             runtime["cli_executable"] = resolved
-            runtime["cli_version"] = cli_version(resolved, project.resolve(strict=True))
+            runtime["cli_version"] = cli_version(resolved, project.resolve(strict=True), outside_checkout=uses_store(adapter))
             runtime["status"] = "verified"
         except (OSError, ValueError, RuntimeError):
             runtime["status"] = "unavailable"
     return runtime
 
 
-def diagnose(project: Path, global_state: Path | None = None) -> dict[str, Any]:
+def diagnose(
+    project: Path, global_state: Path | None = None, *, session_profiles: dict[str, str] | None = None,
+    session_efforts: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    selections = session_profiles or {}
+    efforts = session_efforts or {}
     if global_state is None:
-        installation, documents = inspect_installation(project)
+        installation, documents = inspect_installation(project, session_profiles=selections)
     else:
-        from global_state import load_global_state
-
         installation = {"version": None, "skills_root": None, "global_state": str(global_state), "checks": []}
         try:
             documents = load_global_state(project, global_state)
-            errors = validate_role_configuration(documents["config"], documents["adapters"], documents["preflight"])
-            installation["role_errors"] = errors
-            for error in errors:
-                installation["checks"].append(check_item("configuration.role", "error", error,
-                                                        "Correct global configuration and repeat affected profile preflight."))
+            check_role_bindings(installation, documents, selections)
         except (OSError, ValueError, RuntimeError) as error:
             documents = {}
             installation["checks"].append(check_item("configuration.global", "error", str(error),
                                                     "Check --global-state, its three JSON files and project preferences."))
     checks = list(installation["checks"])
+    config = documents.get("config", {})
     report: dict[str, Any] = {
         "schema_version": 1,
         "version": installation["version"],
@@ -170,9 +197,11 @@ def diagnose(project: Path, global_state: Path | None = None) -> dict[str, Any]:
         "checks": checks,
         "runtimes": [],
         "profiles": [],
+        "bindings": {},
+        "session_profiles": selections,
+        "session_efforts": efforts,
         "sources": documents.get("sources", {}),
     }
-    config = documents.get("config", {})
     for setting, source in report["sources"].items():
         value = ""
         if "." in setting and source != "unset":
@@ -185,12 +214,23 @@ def diagnose(project: Path, global_state: Path | None = None) -> dict[str, Any]:
     receipts = documents.get("preflight", {}).get("receipts", [])
     if not isinstance(receipts, list):
         receipts = []
-    used = set()
+    if efforts:
+        try:
+            for role, effort in efforts.items():
+                if role not in ROLE_REQUIREMENTS or not isinstance(effort, str):
+                    raise ValueError("invalid session effort selection")
+                selected_profile(config, documents["adapters"], role, effort)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            checks.append(check_item("configuration.session", "error", "Invalid session effort for selected role or model."))
+            roles = {}
     if isinstance(roles, dict):
-        used = {role["profile"] for role in roles.values()
-                if isinstance(role, dict) and isinstance(role.get("profile"), str)}
+        for role, binding in roles.items():
+            if isinstance(binding, dict) and isinstance(binding.get("profile"), str):
+                report["bindings"][role] = binding["profile"]
+                source = "session" if role in selections else "default"
+                checks.append(check_item("configuration.binding", "info", f"{role}={binding['profile']} ({source})"))
     observed: dict[str, dict[str, Any]] = {}
-    for profile_id in sorted(used):
+    for role, profile_id in report["bindings"].items():
         profile = profiles.get(profile_id) if isinstance(profiles, dict) else None
         if not isinstance(profile, dict) or not isinstance(profile.get("adapter"), str):
             continue
@@ -213,10 +253,24 @@ def diagnose(project: Path, global_state: Path | None = None) -> dict[str, Any]:
                 checks.append(check_item("runtime.custom", "warning", f"{adapter_id}: custom CLI identity is unverified.",
                                          "Perform its documented manual identity check."))
         runtime = observed[adapter_id]
-        result = compare_profile(profile_id, profile, adapter, runtime, receipts, strict=global_state is not None)
+        strict = uses_store(adapter) or global_state is not None or role in selections
+        if uses_store(adapter):
+            profile = selected_profile(config, documents["adapters"], role, efforts.get(role))
+            result = match_capability(project, profile, adapter, runtime, receipts, external=global_state is not None)
+        else:
+            result = compare_profile(profile_id, profile, adapter, runtime, receipts, strict=strict)
+        result["role"] = role
         report["profiles"].append(result)
-        label = f"{profile_id} ({adapter_id})"
-        if "cli_executable" in result["drift"] and global_state is None:
+        label = f"{role}={profile_id} ({adapter_id})"
+        if uses_store(adapter):
+            checks.append(check_item("runtime.effort", "info",
+                                     f"{label}: requested {profile.get('effort') or 'default'}, "
+                                     f"tested {result['tested_effort'] or 'unknown'}, "
+                                     f"observed during test {result['observed_effort'] or 'unknown'}."))
+        if profile_id in selections.values() and adapter.get("kind") != "builtin-cli":
+            checks.append(check_item("runtime.manual", "error", f"{label}: manual runtime qualification required.",
+                                     "Use the host's manual procedure for this profile before dispatch."))
+        if "cli_executable" in result["drift"] and not strict:
             current = runtime["cli_executable"]
             changed = [p.get("cli_executable") for p in receipts if isinstance(p, dict)
                        and isinstance(p.get("profile_ids"), list) and profile_id in p["profile_ids"]
@@ -234,7 +288,7 @@ def diagnose(project: Path, global_state: Path | None = None) -> dict[str, Any]:
                                      f"{label}: preflight mismatch ({', '.join(result['drift'])}).",
                                      "Review the change and repeat affected profile preflight before use."))
         if result["missing"]:
-            checks.append(check_item("runtime.evidence_missing", "warning" if global_state is None else "error",
+            checks.append(check_item("runtime.evidence_missing", "error" if strict else "warning",
                                      f"{label}: preflight identity evidence is missing ({', '.join(result['missing'])}).",
                                      "Repeat affected profile preflight and record the missing evidence."))
         if result["status"] == "unverified" and runtime["status"] == "verified":
@@ -249,9 +303,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--global-state", type=Path, help="Explicit trusted external state directory")
+    parser.add_argument("--session-profile", metavar="ROLE=PROFILE", action="append", default=[],
+                        help="Check an explicit session binding for one role (repeat for other roles)")
+    parser.add_argument("--session-effort", metavar="ROLE=EFFORT", action="append", default=[])
     parser.add_argument("--json", action="store_true", help="Print machine-readable diagnostics")
     args = parser.parse_args()
-    report = diagnose(args.project, args.global_state)
+    try:
+        selections = parse_session_profiles(args.session_profile)
+        efforts = parse_session_efforts(args.session_effort)
+    except ValueError as error:
+        parser.error(str(error))
+    report = diagnose(args.project, args.global_state, session_profiles=selections, session_efforts=efforts)
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:

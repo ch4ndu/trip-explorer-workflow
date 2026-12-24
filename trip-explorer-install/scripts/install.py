@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 sys.dont_write_bytecode = True
-from role_config import validate_role_configuration
+from role_config import uses_store, validate_role_configuration
 from runtime_storage import ensure_local_ignore, repository
 from validate_package import REQUIRED_RUNTIME
 from validate_installed import guidance_path, validate_policy
@@ -143,6 +143,18 @@ def fresh_install(package: Path, project: Path, args: argparse.Namespace, versio
     preflight = load_json_file(args.preflight_file, "preflight")
     config["guidance"] = relative_paths(project, list(config.get("guidance", [])))
     role_problems = validate_role_configuration(config, adapters, preflight)
+    # A new portable installation can already have machine proof. Never accept
+    # failed or malformed seed records as a request to look elsewhere.
+    if role_problems and all(p.startswith("profiles missing successful preflight:") for p in role_problems):
+        from global_state import load_session_role
+
+        documents = {"config": config, "adapters": adapters, "preflight": preflight}
+        role_problems = validate_role_configuration(config, adapters, preflight, runtime=True)
+        if not role_problems:
+            for role, binding in config["roles"].items():
+                profile = config["profiles"][binding["profile"]]
+                if uses_store(adapters["adapters"][profile["adapter"]]):
+                    load_session_role(project, role, documents)
     if role_problems:
         raise RuntimeError("invalid role preflight: " + "; ".join(role_problems))
     reports = config.get("reports")

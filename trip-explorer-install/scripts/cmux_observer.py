@@ -193,19 +193,36 @@ def launch(args: argparse.Namespace, binary: str) -> int:
     if not runner.is_file():
         return result(False, reason="role-runner-missing", workspace=args.workspace)
     invocation_id = getattr(args, "invocation_id", None)
-    required_flags = set()
+    required_flags = {"--project", "--role", "--prompt-file", "--result-file", "--completion-file"}
     if invocation_id is not None:
         try:
             invocation_uuid(invocation_id)
         except ValueError:
             return result(False, reason="invalid-invocation-id", workspace=args.workspace)
         required_flags.add("--invocation-id")
+    if args.resume_session is not None:
+        required_flags.add("--resume-session")
     global_state = getattr(args, "global_state", None)
     if global_state is not None:
         if not Path(global_state).is_absolute():
             return result(False, reason="invalid-global-state", workspace=args.workspace)
         required_flags.add("--global-state")
-    if required_flags:
+    session_profile = getattr(args, "session_profile", None)
+    resume_from = getattr(args, "resume_from", None)
+    if session_profile is not None:
+        required_flags.add("--session-profile")
+    if resume_from is not None:
+        required_flags.add("--resume-from")
+    session_effort = getattr(args, "session_effort", None)
+    if session_effort is not None:
+        required_flags.add("--session-effort")
+    # A standalone observer may be paired with an older runner.
+    try:
+        with runner.open("rb") as stream:
+            paired = stream.read(512).splitlines()[1:2] == [b"# TRIP launch protocol 0.19.0"]
+    except OSError:
+        paired = False
+    if not paired:
         try:
             help_text = subprocess.run(
                 [os.environ.get("PYTHON", "python3"), str(runner), "--help"],
@@ -225,13 +242,19 @@ def launch(args: argparse.Namespace, binary: str) -> int:
     if global_state is not None:
         command_args.extend(("--global-state", str(global_state)))
     command_args.extend(("--role", args.role))
+    if session_profile is not None:
+        command_args.extend(("--session-profile", session_profile))
+    if session_effort is not None:
+        command_args.extend(("--session-effort", session_effort))
     if invocation_id is not None:
         command_args.extend(("--invocation-id", invocation_id))
     command_args.extend(("--prompt-file", str(args.prompt_file.absolute()),
                          "--result-file", str(args.result_file.absolute()),
                          "--completion-file", str(args.completion_file.absolute())))
-    if args.resume_session:
+    if args.resume_session is not None:
         command_args.extend(("--resume-session", args.resume_session))
+    if resume_from is not None:
+        command_args.extend(("--resume-from", str(resume_from.absolute())))
     command_line = shlex.join(command_args)
     for command in (
         ("rename-tab", "--workspace", args.workspace, "--surface", surface, f"TRIP {args.role.replace('_', ' ').title()}"),
@@ -381,7 +404,7 @@ def finish(args: argparse.Namespace, binary: str) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--mode", choices=("auto", "on", "off"), default="auto")
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("probe", help="Read-only connectivity diagnostics; never creates workspaces or launches roles")
@@ -407,18 +430,21 @@ def main() -> int:
     finish_parser.add_argument("--workspace")
     finish_parser.add_argument("--outcome", choices=("complete", "incomplete", "failed"), required=True)
 
-    launch_parser = subparsers.add_parser("launch")
+    launch_parser = subparsers.add_parser("launch", allow_abbrev=False)
     launch_parser.add_argument("--workspace", action=LaunchScope, required=True)
-    launch_parser.add_argument("--surface")
+    launch_parser.add_argument("--surface", action=LaunchScope)
     launch_parser.add_argument("--role", action=LaunchScope, required=True,
                                choices=("explorer", "plan_reviewer", "implementer", "code_reviewer", "final_verifier"))
     launch_parser.add_argument("--project", action=LaunchScope, required=True, type=Path)
     launch_parser.add_argument("--global-state", action=LaunchScope, type=absolute_state_root)
-    launch_parser.add_argument("--prompt-file", required=True, type=Path)
-    launch_parser.add_argument("--result-file", required=True, type=Path)
-    launch_parser.add_argument("--completion-file", required=True, type=Path)
-    launch_parser.add_argument("--invocation-id", type=invocation_uuid)
-    launch_parser.add_argument("--resume-session")
+    launch_parser.add_argument("--session-profile", action=LaunchScope, help="Explicit profile ID for this role")
+    launch_parser.add_argument("--session-effort", action=LaunchScope)
+    launch_parser.add_argument("--prompt-file", action=LaunchScope, required=True, type=Path)
+    launch_parser.add_argument("--result-file", action=LaunchScope, required=True, type=Path)
+    launch_parser.add_argument("--completion-file", action=LaunchScope, required=True, type=Path)
+    launch_parser.add_argument("--invocation-id", action=LaunchScope, type=invocation_uuid)
+    launch_parser.add_argument("--resume-session", action=LaunchScope)
+    launch_parser.add_argument("--resume-from", action=LaunchScope, type=Path, help="Prior completion receipt for a retained override")
 
     args = parser.parse_args()
     if args.action == "launch" and not WORKSPACE_ID_PATTERN.fullmatch(args.workspace):

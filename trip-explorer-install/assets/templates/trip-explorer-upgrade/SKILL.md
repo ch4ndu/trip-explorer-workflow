@@ -138,6 +138,12 @@ unchanged. For an approved switch, include `agy_cli.py` in the runtime and
 follow [AGY preflight](../trip-explorer-init/SKILL.md#google-antigravity).
 Never reuse another host's receipts or convert a custom wrapper implicitly.
 
+For 0.19.0 include `capability_store.py` and `prepare_launch.py`. Preserve
+the original installation evidence. Use the [qualification preview](../trip-explorer-workflow/references/maintenance.md#optional-provider-qualification)
+to identify missing launcher, collector or runtime identity. Do not rewrite
+old receipts or run probes on upgrade consent alone. Supported effort changes
+can reuse compatible proof.
+
 Re-run live preflight only for profiles affected by an adapter invocation change,
 an approved adapter/schema change, unverified required identity, executable/CLI-version or native-runtime
 drift, or unestablished native continuity, under existing live-call
@@ -186,7 +192,7 @@ existing drift checks and approval boundaries.
 
 ## Apply and validate
 
-For 0.17.0 verify `trip-explorer-workflow/assets/progression-policy.json`
+For 0.19.0 verify `trip-explorer-workflow/assets/progression-policy.json`
 against the trusted package before and after activation. Include its digest
 in the incoming inventory and base manifest. Resolve any local conflict
 explicitly. Keep old reports, decisions, role bindings and charges. Continue

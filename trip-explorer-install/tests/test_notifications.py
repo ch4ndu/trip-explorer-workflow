@@ -66,7 +66,7 @@ class RoleLayoutTest(unittest.TestCase):
                 if surface is None:
                     self.workspace["layout"]["direction"] = "vertical"
                 calls.reset_mock()
-                launch(Namespace(workspace="workspace:7", surface=surface), "cmux")
+                launch(Namespace(workspace="workspace:7", surface=surface, resume_session=None), "cmux")
                 self.assertEqual(report.call_args.kwargs["delivery"], "not-started")
                 self.assertEqual([call.args[4] for call in calls.call_args_list], ["tree"])
 

@@ -26,7 +26,11 @@ one planning Explorer only when at least one condition holds:
    release/signing/distribution contract.
 4. The request explicitly asks for repository-wide, entire-project,
    all-consumer, every-implementation, or whole-area audit coverage.
-5. The expected non-mechanical production edit set exceeds eight files.
+5. The expected non-mechanical production edit set exceeds eight files
+   and the manager cannot document the affected consumers and their checks.
+   A known mechanical change or a complete consumer/check map removes only
+   this size trigger. Record the map and remaining uncertainty. Keep explicit
+   requests, contract changes, broad coverage, rescue and all other triggers.
 6. A structural ownership/refactoring change targets a production file over
    2,000 lines.
 7. After the census, the manager still cannot name the production module,

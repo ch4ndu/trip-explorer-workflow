@@ -15,13 +15,13 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from role_config import validate_role_configuration
+from role_config import validate_role_configuration, with_session_profiles
 from runtime_storage import check_local_ignore
 
 
 POLICY_PATH = "trip-explorer-workflow/assets/progression-policy.json"
-POLICY_VERSION = "0.17.0"
-POLICY_SHA256 = "ce456fe52d35e3e1a4f74cf5ee14a7b5cfcc87909f5fbc32361e39b194c89145"
+POLICY_VERSION = "0.19.0"
+POLICY_SHA256 = "978747db5470980acf9a46ade04ba6d20b315d1951933512f711db658529b3e4"
 SKILLS = ("trip-explorer-init", "trip-explorer-upgrade", "trip-explorer-workflow")
 REQUIRED = (
     "adapters_valid", "base_matches_manifest", "bin_matches_manifest",
@@ -163,7 +163,77 @@ def check_item(code: str, severity: str, message: str, action: str = "") -> dict
     return {"code": code, "severity": severity, "message": message, "action": action}
 
 
-def inspect_installation(project: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+PREFERENCES = {
+    "testing.coverage": ("minimal", "moderate", "extensive"),
+    "reports.format": ("md", "html"),
+    "observability.cmux": ("auto", "on", "off"),
+}
+
+
+def load_global_state(project: Path, global_state: Path) -> dict[str, Any]:
+    """Read the manager-selected state and resolve only supported project preferences."""
+    project = project.resolve(strict=True)
+    if not global_state.is_absolute() or ".." in global_state.parts:
+        raise ValueError("--global-state requires an absolute path without '..'")
+    root = global_state.resolve(strict=True)
+    if root != global_state or any(path.is_symlink() for path in (global_state, *global_state.parents)):
+        raise ValueError("--global-state must be canonical without symlink components")
+    if not root.is_dir() or root.is_relative_to(project):
+        raise ValueError("--global-state must be a directory outside the project")
+    documents = {}
+    for name in ("config", "adapters", "preflight"):
+        filename = name + ".json"
+        if safe_path(root, filename).stat().st_nlink != 1:
+            raise ValueError(f"Global {filename} must be a single-link regular file")
+        documents[name] = read_json(root, filename)
+    relative = ".agents/trip-explorer/config.json"
+    local = read_json(project, relative) if safe_path(project, relative).exists() else {}
+    config = documents["config"]
+    sources = {key: "global" for key in ("roles", "profiles", "adapters", "preflight")}
+    for setting, choices in PREFERENCES.items():
+        section, key = setting.split(".")
+        override = local.get(section, {})
+        if not isinstance(override, dict):
+            raise ValueError(f"Invalid project {section} preferences")
+        source = "project" if key in override else "global"
+        group = override if source == "project" else config.get(section, {})
+        if not isinstance(group, dict) or group.get(key) not in choices:
+            if setting == "observability.cmux" and isinstance(group, dict) and key not in group:
+                sources[setting] = "unset"
+                continue
+            raise ValueError(f"Select {source} {setting} from {', '.join(choices)}")
+        config[section] = {key: group[key]}
+        sources[setting] = source
+    documents["sources"] = sources
+    return documents
+
+
+def check_role_bindings(
+    report: dict[str, Any], documents: dict[str, Any], session_profiles: dict[str, str] | None,
+) -> None:
+    """Resolve and diagnose the effective roles once, without changing any installation files."""
+    config = documents.get("config")
+    if session_profiles:
+        try:
+            config = documents["config"] = with_session_profiles(config, session_profiles)
+        except ValueError as error:
+            # Keep preferences available, but do not observe defaults in place of a rejected choice.
+            documents["config"] = dict(config or {}, roles={})
+            report.update(adapters_valid=False, role_errors=[str(error)])
+            report["checks"].append(check_item("configuration.session", "error", str(error),
+                                               "Select an existing profile with this role's authority and session mode."))
+            return
+    problems = validate_role_configuration(config, documents.get("adapters"), documents.get("preflight"),
+                                            runtime=True)
+    report.update(role_errors=problems, adapters_valid=not problems)
+    for problem in problems:
+        report["checks"].append(check_item("configuration.role", "error", problem,
+                                           "Correct the named role/adapter/profile field and rerun affected profile preflight before use."))
+
+
+def inspect_installation(
+    project: Path, *, session_profiles: dict[str, str] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return legacy validation keys plus diagnostics, and safely loaded state."""
     report: dict[str, Any] = {key: False for key in REQUIRED}
     report.update(config_customized=False, customized_from_base=False, version=None,
@@ -227,8 +297,7 @@ def inspect_installation(project: Path) -> tuple[dict[str, Any], dict[str, Any]]
             checks.append(check_item("installation.skill_customization", "info", "Active skills differ from the generic base; project customization is expected.", "Preserve and review these changes during the three-way upgrade."))
     except (OSError, ValueError, TypeError):
         checks.append(check_item("installation.skills", "error", "Skill root or contents are missing or unsafe to read.", "Use a project-relative manifest skills_root without symlinks and recover missing skills."))
-    config, adapters, preflight = (documents.get(key) for key in ("config", "adapters", "preflight"))
-    report["config_valid"] = config_valid(config, project)
+    report["config_valid"] = config_valid(documents.get("config"), project)
     if not report["config_valid"]:
         checks.append(check_item("configuration.project", "error", "Project configuration has invalid fields or missing/unsafe guidance paths.", "Check project_name, guidance files or directories, verification command arrays, documentation, observability, testing.coverage, reports.format (md or html), roles, and profiles."))
     try:
@@ -236,14 +305,7 @@ def inspect_installation(project: Path) -> tuple[dict[str, Any], dict[str, Any]]
         report["config_customized"] = "config" in documents and hashlib.sha256(config_path.read_bytes()).hexdigest() != manifest.get("config_sha256")
     except (OSError, ValueError):
         pass
-    problems = validate_role_configuration(config, adapters, preflight)
-    # Validator messages name fields, never dump configuration or credential values.
-    problems = [re.sub(r"(invalid adapter kind for [^:]+):.*", r"\1", item) for item in problems]
-    problems = [re.sub(r"(unsupported placeholders for [^:]+):.*", r"\1", item) for item in problems]
-    report["role_errors"] = problems
-    report["adapters_valid"] = not problems
-    for problem in problems:
-        checks.append(check_item("configuration.role", "error", problem, "Correct the named role/adapter/profile field and rerun affected profile preflight before use."))
+    check_role_bindings(report, documents, session_profiles)
     try:
         check_local_ignore(project)
         report["local_state_ignored"] = True

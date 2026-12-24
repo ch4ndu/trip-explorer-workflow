@@ -9,10 +9,10 @@ repair, manager handoff or acceptance. This includes unavailable roles,
 structural objections and closed decisions. Never infer a waiver from a
 grant, a report, silence or a failed call.
 
-At each decision show the exact revision, evidence, missing or disputed
-results, open risks, remaining calls by kind, task limit and proposed paid
-actions. Offer inspection, extension, repair and continuation, selected
-waivers, acceptance with all remaining exceptions, replan, pause or cancel.
+Ask one short question about the decision at hand. Name the revision,
+recommended action, evidence, remaining risk, affected call budget and cost.
+Link details in the report. Offer relevant alternatives, including inspection,
+extension, repair, waiver, acceptance with exceptions, replan, pause or cancel.
 Keep every unaffected step. Bind a plan waiver to the exact inspectable revision. It alone grants no edits. Require
 explicit scope and edit authority even when planning is skipped. One clear
 instruction may waive review, approve the named scope and authorize edits
@@ -89,7 +89,9 @@ missing or malformed result never authorizes a silent retry. Explain the
 cause and changed conditions and obtain explicit retry direction within
 remaining limits. Replan, rework, restart and profile changes inherit only
 unspent capacity. Preserve zero balances and historical terms until explicit
-adoption at a safe boundary. Requalify changed roles before dispatch.
+adoption at a safe boundary. For [session role overrides](../SKILL.md#session-role-overrides),
+check the selected profile before dispatch. Reuse matching proof and
+requalify only when evidence is missing or stale.
 
 ## Verdicts and final disposition
 

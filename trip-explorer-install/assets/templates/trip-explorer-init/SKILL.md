@@ -151,10 +151,21 @@ conversation. Record the canonical runtime identity described below.
 
 Before installation writes, show the unique profile probes and warn that live
 model calls may use network access, subscription/API quota, and provider-side
-history. Deduplicate only identical adapter/provider/model/effort/tier/
-authority/session tuples.
+history. For Codex and Claude, use the [capability preview](../trip-explorer-workflow/references/maintenance.md#optional-provider-qualification)
+and ask once for the listed calls and independent activation of passes.
+Keep installation records separate from mutable user proof. Never copy
+an old receipt into the active store to avoid a new probe.
 
-For each unique profile:
+For a new installation, put the proposed configuration and adapters in
+a private staging directory outside the checkout. Run the trusted package's
+`scripts/qualify.py` from the target checkout with `--state` pointing
+there and `--portable` on both preview and execution. Pass the installer
+the same configuration, adapters and a `preflight.json` containing
+the manual receipts, or `{"receipts":[]}` when all required capabilities
+are in the portable user store. The installer checks that proof before writing.
+
+Use the following manual procedure for other adapters or unsupported
+automation. Deduplicate only identical profiles in manual checks.
 
 1. Verify adapter schema, executable/native definition, authentication where a
    non-mutating status check exists, authority support, fresh-session support,
@@ -181,7 +192,7 @@ For each unique profile:
    totals; otherwise keep those metrics unknown. Usage availability is not a
    prerequisite for role execution.
 
-Normalize successful evidence in `preflight.json`: result, nonce match,
+Normalize manual evidence in `preflight.json`: result, nonce match,
 profile ids, adapter, provider, model, model evidence, effort, service tier when
 selected, authority, and session. Built-in Claude and AGY profiles cannot select a
 service tier. Do not store raw logs, hidden reasoning, environment dumps, or secrets.

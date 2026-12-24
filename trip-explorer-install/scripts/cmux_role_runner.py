@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# TRIP launch protocol 0.19.0
 """Run one configured TRIP role with visible provider activity."""
 
 from __future__ import annotations
@@ -6,6 +7,7 @@ from __future__ import annotations
 import argparse
 import codecs
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -25,9 +27,10 @@ sys.dont_write_bytecode = True
 from agy_cli import agy_command, run_agy
 from claude_console import run_claude, terminal_text
 from cmux_observer import LaunchScope, WORKSPACE_ID_PATTERN, absolute_state_root
-from role_config import is_antigravity, ROLE_REQUIREMENTS, validate_role_configuration
+from role_config import is_antigravity, ROLE_REQUIREMENTS, uses_store, validate_role_configuration
 from runtime_storage import reject_tracked, repository, unignored
-from run_report import RESERVED_ROOT_NAMES, RUNNER_STAGING, RuntimeStatus, atomic_json, canonical_uuid, status_path, unknown_usage
+from run_report import (PROFILE_FIELDS, RESERVED_ROOT_NAMES, RUNNER_STAGING, RuntimeStatus, atomic_json,
+                        canonical_uuid, inspect_attempt, read_evidence, status_path, unknown_usage)
 
 
 DIRECT_ROLE_PREAMBLE = """You are already the TRIP Explorer workflow's {role} role.
@@ -99,19 +102,26 @@ def observed_process(tracker: RuntimeStatus, *args, **kwargs) -> Iterator[subpro
             tracker.provider_exited(process.returncode)
 
 
-def load_role(project: Path, role: str) -> tuple[dict[str, object], dict[str, object]]:
+def load_role(project: Path, role: str, *, session_profile: str | None = None,
+              session_effort: str | None = None) -> tuple[dict[str, object], dict[str, object]]:
     state = project / ".agents" / "trip-explorer"
     config = json.loads((state / "config.json").read_text(encoding="utf-8"))
     adapters = json.loads((state / "adapters.json").read_text(encoding="utf-8"))
     preflight = json.loads((state / "preflight.json").read_text(encoding="utf-8"))
-    problems = validate_role_configuration(config, adapters, preflight)
+    from global_state import load_session_role
+
+    documents = {"config": config, "adapters": adapters, "preflight": preflight}
+    if session_profile is not None or session_effort is not None:
+        return load_session_role(project, role, documents, session_profile, session_effort=session_effort)
+    problems = validate_role_configuration(config, adapters, preflight, proof_role=role, runtime=True)
     if problems:
         raise RuntimeError("invalid installed role configuration: " + "; ".join(problems))
     profile_id = config["roles"][role]["profile"]
-    profile = dict(config["profiles"][profile_id])
-    profile["id"] = profile_id
+    profile = dict(config["profiles"][profile_id], id=profile_id)
     adapter_id = profile["adapter"]
     adapter = dict(adapters["adapters"][adapter_id])
+    if uses_store(adapter):
+        return load_session_role(project, role, documents)
     if adapter["kind"] == "builtin-cli" and adapter["builtin"] == "agy":
         from workflow_doctor import adapter_fingerprint, cli_version
 
@@ -124,6 +134,30 @@ def load_role(project: Path, role: str) -> tuple[dict[str, object], dict[str, ob
         adapter["executable"] = str(real)
     adapter["id"] = adapter_id
     return profile, adapter
+
+
+def check_resume_source(source: Path, identity: dict, resume: str) -> None:
+    """Only resume an exact retained role in the same task after a verified completion."""
+    project = Path(identity["project"])
+    root = project / ".local/trip-explorer"
+    task = root / Path(identity["completion_file"]).relative_to(root).parts[0]
+    source = runtime_path(source, task)
+    require_ignored_paths(project, (source, status_path(source)), "resume evidence")
+    prior = read_evidence(source)
+    if not isinstance(prior, dict):
+        raise ValueError("expected a prior completion receipt")
+    result = runtime_path(Path(prior["result_file"]), task)
+    require_ignored_paths(project, (result,), "resume result")
+    expected = {key: identity[key] for key in ("project", "role", *PROFILE_FIELDS)}
+    expected.update(completion_file=str(source), result_file=str(result),
+                    invocation_id=canonical_uuid(prior["invocation_id"]), resume_session=prior["resume_session"])
+    if identity.get("generation") and any(prior.get(key) != identity[key] for key in
+                                          ("generation", "session_profile", "session_effort")):
+        raise RuntimeError("--resume-from must match the current task generation and overrides")
+    previous = inspect_attempt(expected)
+    if (expected["invocation_id"] == identity["invocation_id"] or previous["exit_code"] != 0
+            or previous.get("native_session_id") != resume):
+        raise RuntimeError("--resume-from must match the prior successful role, profile and session")
 
 
 def codex_command(executable: str, project: Path, prompt: str, result: Path, profile: dict[str, object], resume: str | None = None) -> list[str]:
@@ -162,6 +196,46 @@ def claude_command(executable: str, prompt: str, profile: dict[str, object], ses
     return command
 
 
+class CodexHeaderError(RuntimeError):
+    """Only structural diagnostics may escape the disposable qualification."""
+
+
+def codex_header(header: str, code: int) -> dict[str, str]:
+    """Read one public metadata block. Never restart after the prompt boundary."""
+    lines = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", header).splitlines()
+    fields = {}
+    separator = False
+    boundary = "end"
+    for line in lines:
+        line = line.strip()
+        if line.lower() in {"user", "assistant", "developer", "codex", "system", "exec"}:
+            boundary = "role"
+            break
+        if re.fullmatch("-{4,}", line):
+            if fields or separator:
+                boundary = "separator"
+                break
+            separator = True
+            continue
+        key, sep, value = line.partition(":")
+        if not fields and key not in ("workdir", "model"):
+            continue
+        if not sep or not re.fullmatch("[a-zA-Z _-]+", key):
+            boundary = "non-field"
+            break
+        if key not in ("workdir", "model", "provider", "approval", "sandbox", "reasoning effort", "service tier", "session id"):
+            continue
+        if key in fields:
+            raise CodexHeaderError("Duplicate Codex header field")
+        fields[key] = value.strip()
+        if key == "session id":
+            break
+    if not {"model", "approval"} <= fields.keys():
+        raise CodexHeaderError(f"Incomplete Codex header (exit={code}, stderr={bool(lines)}, "
+                               f"separator={separator}, boundary={boundary}, fields={','.join(fields)})")
+    return fields
+
+
 def run_visible(command: list[str], project: Path, environment: dict[str, str], *, codex: bool,
                 activity: Callable[[str, str | None], None] | None = None,
                 spawn: Callable = subprocess.Popen) -> tuple[int, str, str | None]:
@@ -174,7 +248,6 @@ def run_visible(command: list[str], project: Path, environment: dict[str, str], 
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         output: list[str] = []
         header = ""
-        session_id = None
         while True:
             chunk = source.read1(4096)
             text = decoder.decode(chunk, final=not chunk)
@@ -183,17 +256,27 @@ def run_visible(command: list[str], project: Path, environment: dict[str, str], 
             destination.write(text)
             destination.flush()
             if codex:
-                if len(header) < 16384 and session_id is None:
-                    header += text[:16384 - len(header)]
-                    plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", header)
-                    match = re.search(r"(?m)^session id:\s*([0-9a-fA-F-]{36})\s*$", plain)
-                    if match:
-                        session_id = str(uuid.UUID(match.group(1)))
+                header += text[:16384 - len(header)]
             else:
                 output.append(text)
             if not chunk:
                 break
-        return process.wait(), "".join(output), session_id
+        code = process.wait()
+        if not codex:
+            return code, "".join(output), None
+        fields = codex_header(header, code)
+        session = fields.get("session id")
+        return code, json.dumps(fields), str(uuid.UUID(session)) if session else None
+
+
+def check_provider(profile: dict, facts: dict, model: str | None, effort: str | None) -> None:
+    if effort is not None and (not isinstance(effort, str) or not re.fullmatch("[a-z]{1,16}", effort)):
+        raise RuntimeError("Invalid provider effort metadata")
+    facts["observed_effort"] = effort
+    if model != profile["model"]:
+        raise RuntimeError("Missing or mismatched provider model")
+    if effort is not None and profile.get("effort") is not None and effort != profile["effort"]:
+        raise RuntimeError("Provider effort does not match the request")
 
 
 def custom_command(executable: str, adapter: dict[str, object], profile: dict[str, object], project: Path, prompt_file: Path, result_file: Path, completion_file: Path) -> list[str]:
@@ -213,16 +296,19 @@ def custom_command(executable: str, adapter: dict[str, object], profile: dict[st
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--role", action=LaunchScope, choices=tuple(ROLE_REQUIREMENTS), required=True)
     parser.add_argument("--project", action=LaunchScope, type=Path, required=True)
     parser.add_argument("--global-state", action=LaunchScope, type=absolute_state_root)
-    parser.add_argument("--prompt-file", type=Path, required=True)
-    parser.add_argument("--result-file", type=Path, required=True)
-    parser.add_argument("--completion-file", type=Path, required=True)
-    parser.add_argument("--invocation-id", type=canonical_uuid)
-    parser.add_argument("--resume-session", help="Exact retained session UUID; never a latest-session selector")
-    parser.add_argument("--notify-workspace", help="Exact cmux workspace ref or UUID for best-effort completion notification")
+    parser.add_argument("--session-profile", action=LaunchScope, help="Explicit profile ID for this role")
+    parser.add_argument("--session-effort", action=LaunchScope)
+    parser.add_argument("--prompt-file", action=LaunchScope, type=Path, required=True)
+    parser.add_argument("--result-file", action=LaunchScope, type=Path, required=True)
+    parser.add_argument("--completion-file", action=LaunchScope, type=Path, required=True)
+    parser.add_argument("--invocation-id", action=LaunchScope, type=canonical_uuid)
+    parser.add_argument("--resume-session", action=LaunchScope, help="Exact retained session UUID; never a latest-session selector")
+    parser.add_argument("--resume-from", action=LaunchScope, type=Path, help="Prior completion receipt for a retained role")
+    parser.add_argument("--notify-workspace", action=LaunchScope, help="Exact cmux workspace ref or UUID for best-effort completion notification")
     args = parser.parse_args()
 
     project = repository(args.project)
@@ -263,22 +349,26 @@ def main() -> int:
             if args.notify_workspace and not WORKSPACE_ID_PATTERN.fullmatch(args.notify_workspace):
                 raise RuntimeError("--notify-workspace must be an exact cmux workspace ref or UUID")
             if args.global_state is None:
-                profile, adapter = load_role(project, args.role)
+                profile, adapter = load_role(project, args.role, session_profile=args.session_profile, session_effort=args.session_effort)
             else:
                 try:
                     from global_state import load_global_role
                 except ImportError as failure:
                     raise RuntimeError("Global role support is unavailable in this installation") from failure
-                profile, adapter = load_global_role(project, args.role, args.global_state)
+                profile, adapter = load_global_role(project, args.role, args.global_state,
+                                                    session_profile=args.session_profile, session_effort=args.session_effort)
             builtin = adapter.get("builtin") if adapter["kind"] == "builtin-cli" else None
             tracker.value.update(profile=profile["id"], provider=profile["provider"], adapter=adapter["id"],
                                  model=profile["model"], authority=profile["authority"], session=profile["session"],
                                  reasoning_effort=profile.get("effort"), service_tier=profile.get("service_tier"),
-                                 tool_counts_known=builtin == "claude")
-            resume = str(uuid.UUID(args.resume_session)) if args.resume_session else None
+                                 requested_effort=profile.get("effort"), tested_effort=profile.get("tested_effort"),
+                                 observed_effort=None, tool_counts_known=builtin == "claude")
+            resume = str(uuid.UUID(args.resume_session)) if args.resume_session is not None else None
             requested_session_id = resume
             if resume and profile["session"] != "retained":
                 raise RuntimeError("fresh roles cannot resume a session")
+            if args.resume_from is not None and not resume:
+                raise RuntimeError("--resume-from requires --resume-session")
             if adapter["kind"] == "native-agent":
                 raise RuntimeError("native-agent profiles must be invoked by the active host manager, not the CLI runner")
             executable = resolve_executable(str(adapter["executable"]), builtin=builtin)
@@ -342,6 +432,40 @@ def main() -> int:
             runtime_path(provider_result_file, runtime_root)
             if provider_result_file.exists():
                 raise RuntimeError("private provider result path was occupied before dispatch")
+            if profile["session"] == "retained":
+                parts = completion_file.relative_to(runtime_root).parts
+                task = runtime_root / parts[0] if len(parts) > 1 else runtime_root
+                guard = task / f".{args.role}.require-resume-receipt"
+                # Lock the stable directory because atomic publication replaces the guard.
+                directory = os.open(task, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    fcntl.flock(directory, fcntl.LOCK_EX)
+                    if args.session_profile is not None or args.session_effort is not None or os.path.lexists(guard):
+                        if len(parts) < 2 or any(task not in path.parents for path in paths):
+                            raise RuntimeError("retained overrides require paths in one task directory")
+                        runtime_path(guard, task)
+                        require_ignored_paths(project, (guard,), "resume guard")
+                        if paths_overlap((*paths, guard)):
+                            raise RuntimeError("task paths must not overlap the resume guard")
+                        if resume and args.resume_from is None:
+                            raise RuntimeError("this role has used a session override in this task and requires --resume-from")
+                        tracker.value.update(session_profile=args.session_profile, session_effort=args.session_effort)
+                        binding = {key: tracker.value[key] for key in (*PROFILE_FIELDS, "session_profile", "session_effort")}
+                        # A legacy empty marker cannot prove a binding for resume.
+                        current = {}
+                        if guard.exists() and guard.stat().st_size:
+                            current = read_evidence(guard)
+                            canonical_uuid(current["generation"])
+                        if current.get("binding") != binding:
+                            if resume:
+                                raise RuntimeError("--resume-from must match the current task binding")
+                            current = {"binding": binding, "generation": tracker.value["invocation_id"]}
+                            atomic_json(guard, current)
+                        tracker.value["generation"] = current["generation"]
+                    if args.resume_from is not None:
+                        check_resume_source(args.resume_from, tracker.value, resume)
+                finally:
+                    os.close(directory)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             tracker.rejected_before_dispatch()
             raise
@@ -359,6 +483,7 @@ def main() -> int:
             session_id_source = "stream-event" if native_session_id else None
             if console.error:
                 raise RuntimeError(console.error)
+            check_provider(profile, tracker.value, console.model, console.effort)
             output = console.result
         else:
             try:
@@ -399,12 +524,20 @@ def main() -> int:
             result_artifact = result_file
 
         if error is None and builtin == "codex":
+            header = json.loads(output)
+            check_provider(profile, tracker.value, header.get("model"), header.get("reasoning effort"))
+            if (("provider" in header and header["provider"] != profile["provider"])
+                    or ("approval" in header and header["approval"] != "never")
+                    or ("sandbox" in header and header["sandbox"].partition(" ")[0] != profile["authority"])
+                    or ("service tier" in header and profile.get("service_tier") is not None
+                        and header["service tier"] != profile["service_tier"])):
+                raise RuntimeError("Codex header does not match the requested launch")
             native_session_id = observed_session_id
             session_id_source = "console-header" if native_session_id else None
+            if not observed_session_id:
+                raise RuntimeError("Codex console did not expose a session ID; do not guess or retry")
             if resume and observed_session_id != resume:
                 raise RuntimeError("Codex console session ID does not match the requested resume session")
-            if profile["session"] == "retained" and not observed_session_id:
-                raise RuntimeError("Codex console did not expose a retained session ID; do not guess or retry")
         if (error is None and tracker.value["provider_exit_code"] == 0
                 and (result_artifact != result_file or not result_file.read_text(encoding="utf-8").strip())):
             raise RuntimeError("provider exited successfully without a nonempty final result")

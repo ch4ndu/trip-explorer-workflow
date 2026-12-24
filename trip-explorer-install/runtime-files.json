@@ -13,5 +13,7 @@
   "candidate.py",
   "global_state.py",
   "project_context.py",
-  "qualify.py"
+  "qualify.py",
+  "capability_store.py",
+  "prepare_launch.py"
 ]
